@@ -120,22 +120,18 @@ async function postBatch(
       return Array.isArray(json) ? json : null;
     }
 
-    const retryable = res.status === 429 || res.status >= 500;
-    // 429 → wait retry-after (seconds) if given; 5xx → exponential backoff.
-    const retryAfter = Number(res.headers.get("retry-after"));
-    const wait =
-      res.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0
-        ? retryAfter * 1000
-        : 500 * 2 ** (attempt - 1);
-    const giveUp = !retryable || attempt === MAX_ATTEMPTS || wait > MAX_RETRY_WAIT_MS || Date.now() + wait > deadline;
-    if (giveUp) {
-      // Tell the caller to come back later rather than failing the instruments.
-      if (res.status === 429) {
-        rate.limited = true;
-        rate.retryAfterMs = Math.max(rate.retryAfterMs, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 10_000);
-      }
+    // 429: don't sleep here. Report when OpenFIGI's window resets; the client waits (with a visible
+    // countdown) and resends just those jobs, so every result stays live.
+    if (res.status === 429) {
+      const secs = Math.max(Number(res.headers.get("retry-after")) || 0, Number(res.headers.get("ratelimit-reset")) || 0);
+      rate.limited = true;
+      rate.retryAfterMs = Math.max(rate.retryAfterMs, (secs > 0 ? secs : 10) * 1000 + 500);
+      stats.retries++;
       return null;
     }
+    // 5xx / network error: exponential backoff, then give up (snapshot fallback in "auto" mode).
+    const wait = 500 * 2 ** (attempt - 1);
+    if (res.status < 500 || attempt === MAX_ATTEMPTS || wait > MAX_RETRY_WAIT_MS || Date.now() + wait > deadline) return null;
     stats.retries++;
     await sleep(wait);
   }
@@ -167,7 +163,7 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
       if (raw && raw[j]) {
         results[i + j] = summarise(job, raw[j], "live");
       } else {
-        const snap = mode === "live" ? null : snapshotFor(job);
+        const snap = mode === "live" || rate.limited ? null : snapshotFor(job);
         results[i + j] = snap ?? {
           key: jobKey(job),
           status: "error",

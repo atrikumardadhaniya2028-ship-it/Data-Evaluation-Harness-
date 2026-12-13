@@ -223,7 +223,7 @@ export function vendorShare(a: Analysis): VendorShare | null {
   const need = a.declared - a.native + orphans;
   const of = a.declared + orphans;
   if (of === 0) return { share: 0, need: 0, of: 0, basis: "No declared cross-asset links and every row found: free OpenFIGI covers the sheet." };
-  return { share: need / of, need, of, basis: `${need} of ${of} links need the vendor (${a.declared - a.native} declared links not native${orphans ? `, ${orphans} rows not found` : ""}).` };
+  return { share: need / of, need, of, basis: `${need} of ${of} links need the vendor (${a.declared - a.native} declared links not native${orphans ? `, ${orphans} row${orphans === 1 ? "" : "s"} not found` : ""}).` };
 }
 
 /** The thin-or-confirmed sentence used by the verdict bar and the memo. */
