@@ -140,7 +140,7 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
   const started = Date.now();
   const deadline = started + TIME_BUDGET_MS;
   const mode = opts.mode ?? "auto";
-  const apiKey = process.env.OPENFIGI_API_KEY || undefined;
+  const apiKey = process.env.OPENFIGI_API_KEY?.trim() || undefined;
   const size = apiKey ? JOBS_PER_REQUEST_KEY : JOBS_PER_REQUEST_NO_KEY;
   const stats = { retries: 0 };
   const results: FigiResult[] = new Array(jobs.length);
@@ -197,6 +197,11 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
     source: anySnapshot ? (sources.has("live") ? "mixed" : "snapshot") : "live",
     snapshotDate: anySnapshot ? SNAPSHOT.pulledAt ?? undefined : undefined,
     keyUsed: Boolean(apiKey),
+    env: {
+      vercelEnv: process.env.VERCEL_ENV ?? null,
+      commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
+      figiVarNames: Object.keys(process.env).filter((k) => /figi/i.test(k)),
+    },
     batches,
     retries: stats.retries,
     elapsedMs: Date.now() - started,
