@@ -10,8 +10,6 @@ import {
   DEFAULT_SPONSORS,
   PRESETS,
   fmtM,
-  funding,
-  threeYear,
   valueLines,
   verdict,
   type FundingResult,
@@ -183,7 +181,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(() => {
     const lines = valueLines(inputs);
-    const fund = funding(fee, lines.walkAway, sponsors);
+    // One evaluation feeds every screen: funding, zone, gauge and memo all share this 3-year basis.
+    const ev = verdict(lines.walkAway, fee, sponsors, levers);
     return {
       screen,
       go,
@@ -216,11 +215,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setFee,
       sponsors,
       setSponsors,
-      fund,
+      fund: ev.fund,
       levers,
       setLevers: (l) => setLeverState((s) => ({ ...s, ...l })),
-      three: threeYear(fee, levers),
-      verdict: verdict(lines.walkAway, fee, fund, levers),
+      three: ev.three,
+      verdict: ev.verdict,
     };
   }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, basket, addTicker, figi, figiLoading, figiError, runFigi, preset, inputs, fee, sponsors, levers]);
 

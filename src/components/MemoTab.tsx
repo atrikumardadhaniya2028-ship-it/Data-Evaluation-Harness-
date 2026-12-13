@@ -3,7 +3,7 @@
 import { Link2, Printer } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { MARKET_RENEWAL, ZONE_META, fmtK, fmtM } from "@/lib/model";
+import { MARKET_RENEWAL, ZONE_META, fmtK, fmtM, zoneChange } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { gapConclusion } from "./GapTab";
 import { ScreenHeader } from "./screen";
@@ -96,7 +96,7 @@ export function MemoTab() {
 
         <section className="keep mb-3 rounded-md bg-surface-2 px-3 py-2">
           <b>Verdict · </b>
-          {oneLineCall(v, fund.sponsored, figi ? gap.pctCross : null)} Recommendation: start Stage 0 now; it costs nothing.
+          {oneLineCall(v, figi ? gap.pctCross : null)}{zoneChange(v) ? ` (${zoneChange(v)}.)` : ""} Recommendation: start Stage 0 now; it costs nothing.
         </section>
 
         <div className="grid grid-cols-2 gap-x-6 gap-y-3">
@@ -122,10 +122,11 @@ export function MemoTab() {
             <Row k="Walk-away price" v={`${fmtM(lines.walkAway)} / yr`} strong />
           </Section>
 
-          <Section title="3 · Funding">
-            <Row k="Quoted fee" v={`${fmtM(fee)} / yr`} />
+          <Section title="3 · Funding (3-yr avg cost)">
+            <Row k="Cost to split (after levers)" v={`${fmtM(fund.cost)} / yr`} />
             <Row k="Firm tranche (central budget)" v={fmtM(fund.firm)} />
-            <Row k="Bet tranche (sponsors)" v={fmtM(fund.bet)} />
+            <Row k="Gap above walk-away" v={fmtM(fund.gap)} />
+            <Row k="Sponsor pledges" v={fmtM(fund.pledged)} />
             {sponsors
               .filter((s) => s.included)
               .map((s) => {
@@ -133,18 +134,19 @@ export function MemoTab() {
                 return <Row key={s.id} k={`${s.units}${s.late ? " (late, 1.5×)" : ""}`} v={r ? fmtK(r.pay) : "—"} />;
               })}
             <p className="mt-1 text-fg-2">
-              {fund.bet <= 0 ? "No bet tranche: central budget covers the fee." : fund.sponsorsIn === 0 ? "No owner for the gap: reshape or walk." : fund.sponsored ? "Every dollar has a named owner." : `${fmtM(fund.bet - fund.covered)} of the bet has no owner.`}
+              {fund.gap <= 0 ? "No gap: the central budget covers the 3-year cost." : fund.sponsorsIn === 0 ? "No owner for the gap: reshape or walk." : fund.sponsored ? "Every dollar of the gap has a named owner." : `${fmtM(fund.unowned)} of the gap has no owner.`}
             </p>
           </Section>
 
           <Section title="4 · Negotiate">
+            <Row k="Quoted fee" v={`${fmtM(fee)} / yr`} />
             <Row k="Levers pulled" v={leversOn.length ? `${leversOn.length} of 5` : "none"} />
             {leversOn.length > 0 && <p className="py-0.5 text-fg-2">{leversOn.join(" · ")}</p>}
             <Row k="Renewal path" v={l.capOn ? `capped at ${l.cap}%` : `${MARKET_RENEWAL * 100}% market avg [S]`} />
             <Row k="3-year total" v={fmtM(three.total)} />
-            <Row k="Effective cost" v={`${fmtM(v.effective)} / yr`} strong />
-            <Row k="Sponsor ceiling" v={`${fmtM(v.ceiling)} / yr`} />
-            <Row k="Best case, all levers" v={`${fmtM(v.bestCase)} / yr`} />
+            <Row k="3-yr avg cost (zone basis)" v={`${fmtM(v.effective)} / yr`} strong />
+            <Row k="Walk-away + pledges" v={`${fmtM(v.ceiling)} / yr`} />
+            <Row k="All levers on" v={`${fmtM(v.allLevers)} / yr → ${ZONE_META[v.allLeversZone].label}`} />
           </Section>
         </div>
 
@@ -152,8 +154,8 @@ export function MemoTab() {
           <div className="mb-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-buy">Decision path</div>
           <p className="text-fg-2">
             <b className="text-fg">Stage 0</b> free diligence (coverage, samples, licences, compliance) → <b className="text-fg">Stage 1</b> pay only if the expected payoff of testing &gt; 0 at full fee →{" "}
-            <b className="text-fg">Day 30</b> compare with our data → <b className="text-fg">Day 60</b> run use cases on venues we lack → <b className="text-fg">Day 90</b> recompute: buy if fee ≤ walk-away or the
-            gap is sponsored; else walk.
+            <b className="text-fg">Day 30</b> compare with our data → <b className="text-fg">Day 60</b> run use cases on venues we lack → <b className="text-fg">Day 90</b> recompute: buy if the 3-year cost ≤
+            walk-away or pledges cover the gap; else reshape or walk.
           </p>
         </section>
 

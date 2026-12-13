@@ -32,7 +32,7 @@ function useStepMeta(): Record<ScreenId, { sub: string; done: boolean }> {
   return {
     gap: { sub: figi ? `${gap.pctCross.toFixed(0)}% cross-asset linked` : "Not run · free", done: Boolean(figi) },
     value: { sub: `${fmtM(lines.walkAway)} walk-away`, done: true },
-    funding: { sub: fund.bet <= 0 ? "No bet tranche" : `${Math.min(100, fund.shareTotal).toFixed(0)}% of bet owned`, done: fund.sponsored },
+    funding: { sub: fund.gap <= 0 ? "No gap to fund" : `${Math.round((100 * fund.covered) / fund.gap)}% of gap covered`, done: fund.sponsored },
     negotiate: { sub: `${leversOn}/5 levers · ${fmtM(v.effective)}`, done: leversOn > 0 },
     memo: { sub: ZONE_META[v.zone].label, done: false },
   };

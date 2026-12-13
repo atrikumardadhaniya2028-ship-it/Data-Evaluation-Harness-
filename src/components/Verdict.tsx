@@ -1,22 +1,31 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
-import { ZONE_META, dialBands, fmtM, type Verdict as V } from "@/lib/model";
+import { ZONE_META, dialBands, fmtM, zoneChange, type Verdict as V } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { MiniDial, Num, ZONE_TONE } from "./ui";
 
-export function oneLineCall(v: V, sponsored: boolean, gapPct: number | null): string {
+export function oneLineCall(v: V, gapPct: number | null): string {
   const gap = gapPct === null ? "" : gapPct < 50 ? " Gap confirmed by the FIGI check." : " Free FIGI already covers most links: the gap is thin.";
   switch (v.zone) {
     case "green":
-      return `Buy: ${fmtM(v.effective)}/yr effective sits inside the ${fmtM(v.walkAway)} walk-away.${gap}`;
+      return `Buy: ${fmtM(v.effective)}/yr over 3 years is inside the ${fmtM(v.walkAway)} walk-away.${gap}`;
     case "blue":
-      return `Buy: the ${fmtM(v.effective - v.walkAway)} above walk-away has named sponsors.${gap}`;
+      return `Buy, sponsored: pledges cover the ${fmtM(v.effective - v.walkAway)}/yr above walk-away.${gap}`;
     case "amber":
-      return `Reshape: ${sponsored ? "uncapped terms push cost past what sponsors own" : "no owner for the gap"}. Pull levers before signing.${gap}`;
+      return `Reshape: ${fmtM(v.effective)}/yr is above walk-away + pledges (${fmtM(v.ceiling)}); with every lever it falls to ${fmtM(v.allLevers)} → ${ZONE_META[v.allLeversZone].label}.${gap}`;
     case "red":
-      return `Walk: even with every lever, ${fmtM(v.bestCase)}/yr beats the ${fmtM(v.ceiling)} ceiling. Build key venues + OpenFIGI.${gap}`;
+      return `Walk: even with every lever, ${fmtM(v.allLevers)}/yr is above walk-away + pledges (${fmtM(v.ceiling)}). Build key venues + OpenFIGI.${gap}`;
   }
+}
+
+/** "Reshape → Buy after levers": how the levers move the zone. */
+export function ZoneChange({ text, className = "" }: { text: string; className?: string }) {
+  return (
+    <span className={`num items-center whitespace-nowrap rounded-md border border-dashed border-line-strong px-2 py-0.5 text-[11px] text-fg-2 ${className}`} title="Zone change from the levers">
+      {text}
+    </span>
+  );
 }
 
 function Fig({ k, v }: { k: string; v: number }) {
@@ -30,10 +39,11 @@ function Fig({ k, v }: { k: string; v: number }) {
 
 /** Always-visible hero: the deal's state right now, from every screen. */
 export function VerdictStrip() {
-  const { verdict: v, fee, fund, gap, figi, go, screen } = useStore();
+  const { verdict: v, fee, gap, figi, go, screen } = useStore();
   const z = ZONE_META[v.zone];
   const tone = ZONE_TONE[v.zone];
-  const call = oneLineCall(v, fund.sponsored, figi ? gap.pctCross : null);
+  const call = oneLineCall(v, figi ? gap.pctCross : null);
+  const change = zoneChange(v);
   return (
     <div className="border-b border-line bg-surface/80 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1240px] items-center gap-3 px-4 py-2 lg:gap-5 lg:px-8">
@@ -42,6 +52,7 @@ export function VerdictStrip() {
           <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
           {z.label}
         </span>
+        {change && <ZoneChange text={change} className="hidden lg:inline-flex" />}
         <div className="hidden items-center gap-5 md:flex">
           <Fig k="Walk-away" v={v.walkAway} />
           <Fig k="Quoted fee" v={fee} />

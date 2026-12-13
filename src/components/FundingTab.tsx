@@ -41,11 +41,11 @@ export function FeeControl({ compact = false }: { compact?: boolean }) {
 }
 
 function FeeBar() {
-  const { fee, fund, lines } = useStore();
-  const total = Math.max(fee, lines.walkAway, 1);
+  const { fund, lines } = useStore();
+  const total = Math.max(fund.cost, lines.walkAway, 1);
   const firmPct = (100 * fund.firm) / total;
-  const betPct = (100 * fund.bet) / total;
-  const ownedPct = fund.bet > 0 ? (betPct * fund.covered) / fund.bet : 0;
+  const betPct = (100 * fund.gap) / total;
+  const ownedPct = fund.gap > 0 ? (betPct * fund.covered) / fund.gap : 0;
   const walkPct = (100 * Math.max(0, lines.walkAway)) / total;
   return (
     <div>
@@ -57,11 +57,11 @@ function FeeBar() {
           <div className="flex h-full items-center bg-buy px-3 transition-all duration-500" style={{ width: `${firmPct}%` }}>
             {firmPct > 18 && <span className="num truncate text-[12px] font-medium text-white">Firm {fmtM(fund.firm)}</span>}
           </div>
-          {fund.bet > 0 && (
+          {fund.gap > 0 && (
             <div className="relative h-full border-l-2 border-surface transition-all duration-500" style={{ width: `${betPct}%` }}>
               <div className="hatch absolute inset-y-0 left-0 transition-all duration-500" style={{ width: `${(100 * ownedPct) / betPct}%` }} />
               <div className="hatch-empty absolute inset-y-0 right-0 transition-all duration-500" style={{ width: `${100 - (100 * ownedPct) / betPct}%` }} />
-              {betPct > 12 && <span className="num absolute inset-0 flex items-center px-3 text-[12px] font-medium text-white [text-shadow:0_0_4px_rgb(0_0_0/0.6)]">Bet {fmtM(fund.bet)}</span>}
+              {betPct > 12 && <span className="num absolute inset-0 flex items-center px-3 text-[12px] font-medium text-white [text-shadow:0_0_4px_rgb(0_0_0/0.6)]">Gap {fmtM(fund.gap)}</span>}
             </div>
           )}
         </div>
@@ -72,7 +72,7 @@ function FeeBar() {
           <span className="h-2.5 w-2.5 rounded-sm bg-buy" /> Firm tranche · central data budget
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="hatch h-2.5 w-2.5 rounded-sm" /> Bet tranche · sponsor-owned
+          <span className="hatch h-2.5 w-2.5 rounded-sm" /> Gap · covered by sponsor pledges
         </span>
         <span className="flex items-center gap-1.5">
           <span className="hatch-empty h-2.5 w-2.5 rounded-sm ring-1 ring-line-strong" /> No owner yet
@@ -86,36 +86,41 @@ function FeeBar() {
 }
 
 export function FundingTab() {
-  const { sponsors, setSponsors, fund, lines, fee } = useStore();
+  const { sponsors, setSponsors, fund, lines, verdict: v } = useStore();
   const upd = (id: string, p: Partial<Sponsor>) => setSponsors(sponsors.map((s) => (s.id === id ? { ...s, ...p } : s)));
   const rowOf = (id: string) => fund.rows.find((r) => r.id === id);
-  const unowned = Math.max(0, fund.bet - fund.covered);
-  const owned = fund.bet > 0 ? Math.min(100, fund.shareTotal) : 100;
+  const unowned = fund.unowned;
+  const owned = fund.gap > 0 ? (100 * fund.covered) / fund.gap : 100;
+  const basis = v.leversOn > 0 ? `3-year average cost after ${v.leversOn} lever${v.leversOn > 1 ? "s" : ""}` : "3-year average cost, no levers yet";
 
   let tone: "buy" | "sponsor" | "amber" | "red" = "sponsor";
   let answer: React.ReactNode;
-  if (fund.bet <= 0) {
+  if (fund.gap <= 0) {
     tone = "buy";
-    answer = <>The fee is within the walk-away price, so the central data budget owns all of it. No sponsors needed.</>;
+    answer = (
+      <>
+        The {basis} (<b className="num font-semibold text-fg">{fmtM(fund.cost)}</b>/yr) is within the walk-away price, so the central data budget owns all of it. No sponsors needed.
+      </>
+    );
   } else if (fund.sponsorsIn === 0) {
     tone = "red";
     answer = (
       <>
-        No owner for the gap: <b className="num font-semibold text-fg">{fmtM(fund.bet)}</b> above walk-away has no sponsor. Reshape or walk.
+        No owner for the gap: the {basis} is <b className="num font-semibold text-fg">{fmtM(fund.gap)}</b>/yr above walk-away and no sponsor has pledged. Reshape or walk.
       </>
     );
   } else if (!fund.sponsored) {
     tone = "amber";
     answer = (
       <>
-        <b className="num font-semibold text-fg">{fmtM(unowned)}</b> of the bet tranche still has no owner. Find another sponsor, narrow the scope, or walk.
+        Pledges cover <b className="num font-semibold text-fg">{fmtM(fund.covered)}</b> of the <b className="num font-semibold text-fg">{fmtM(fund.gap)}</b>/yr gap on the {basis}; <b className="num font-semibold text-fg">{fmtM(unowned)}</b> has no owner. Pull levers on Negotiate, add a sponsor, or walk.
       </>
     );
   } else {
     answer = (
       <>
-        The central budget owns <b className="num font-semibold text-fg">{fmtM(fund.firm)}</b>; {fund.sponsorsIn} sponsor{fund.sponsorsIn > 1 ? "s" : ""} own the{" "}
-        <b className="num font-semibold text-fg">{fmtM(fund.bet)}</b> above it. Every dollar has an owner.
+        On the {basis}, the central budget owns <b className="num font-semibold text-fg">{fmtM(fund.firm)}</b>; {fund.sponsorsIn} sponsor{fund.sponsorsIn > 1 ? "s" : ""} cover the{" "}
+        <b className="num font-semibold text-fg">{fmtM(fund.gap)}</b> above it. Every dollar has an owner.
       </>
     );
   }
@@ -129,12 +134,12 @@ export function FundingTab() {
           <FeeControl />
         </Card>
         <Kpi label="Firm tranche" value={fund.firm} format={(x) => fmtM(x)} tone="buy" foot={<span>central budget, ≤ {fmtM(Math.max(0, lines.walkAway))}</span>} />
-        <Kpi label="Bet tranche" value={fund.bet} format={(x) => fmtM(x)} tone="sponsor" foot={<span className="num">{fee > 0 ? `${((100 * fund.bet) / fee).toFixed(0)}% of the fee` : "—"}</span>} />
-        <Kpi label="Bet owned" value={owned} format={(x) => `${x.toFixed(0)}%`} tone={owned >= 99.9 ? "buy" : owned > 0 ? "amber" : "red"} foot={unowned > 0 ? <span className="num text-red">{fmtM(unowned)} unowned</span> : "fully owned"} />
+        <Kpi label="Gap above walk-away" value={fund.gap} format={(x) => fmtM(x)} tone="sponsor" foot={<span className="num">pledged {fmtM(fund.pledged)} / yr</span>} />
+        <Kpi label="Gap covered" value={owned} format={(x) => `${x.toFixed(0)}%`} tone={owned >= 99.9 ? "buy" : owned > 0 ? "amber" : "red"} foot={unowned > 0 ? <span className="num text-red">{fmtM(unowned)} unowned</span> : "fully owned"} />
       </div>
 
       <Card className="mt-4">
-        <CardHead title="Who pays for which dollar" hint="Up to the walk-away price the firm pays from hard value; above it, sponsors fund the bet." />
+        <CardHead title={`Who pays for which dollar · ${fmtM(fund.cost)} / yr`} hint={`Split of the ${basis}, the same number the verdict uses. Up to walk-away the firm pays; above it, sponsor pledges.`} />
         <FeeBar />
       </Card>
 
@@ -142,7 +147,7 @@ export function FundingTab() {
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div>
             <div className="text-[13px] font-semibold">Sponsors · at most three use cases</div>
-            <div className="text-[11px] text-muted">Sponsors set the scope and get credit-back. Late joiners pay a {CATCH_UP}× catch-up.</div>
+            <div className="text-[11px] text-muted">Each sponsor pledges up to a fixed $/yr above walk-away and pays its pro-rata part of the gap. Late joiners pay {CATCH_UP}×.</div>
           </div>
           <Num value={fund.rows.reduce((a, r) => a + r.pay, 0)} format={(x) => `${fmtK(x)} / yr`} className="text-[13px] text-fg" />
         </div>
@@ -153,7 +158,7 @@ export function FundingTab() {
                 <th className="px-4 py-2 font-medium">Sponsor</th>
                 <th className="px-2 py-2 font-medium">Use case</th>
                 <th className="px-2 py-2 font-medium">Fit</th>
-                <th className="px-2 py-2 text-right font-medium">Share</th>
+                <th className="px-2 py-2 text-right font-medium">Pledge / yr</th>
                 <th className="px-2 py-2 font-medium">
                   <span className="flex items-center gap-1">
                     Joins late <Tag kind="A" note={`Late joiners pay ${CATCH_UP}×; the surcharge is credited back to on-time sponsors.`} />
@@ -178,18 +183,18 @@ export function FundingTab() {
                       <Pill tone={s.fit === "High" ? "buy" : "amber"}>{s.fit}</Pill>
                     </td>
                     <td className="px-2 py-2.5 text-right">
-                      <span className="inline-flex items-center rounded-md border border-line bg-surface-2 pr-2">
+                      <span className="inline-flex items-center rounded-md border border-line bg-surface-2 pl-2">
+                        <span className="num text-faint">$</span>
                         <input
                           type="number"
                           min={0}
-                          max={100}
-                          value={s.share}
+                          step={5_000}
+                          value={s.pledge}
                           disabled={!s.included}
-                          onChange={(e) => upd(s.id, { share: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
-                          className="num h-7 w-12 bg-transparent text-right text-[12px] text-fg outline-none"
-                          aria-label={`Share for ${s.units}`}
+                          onChange={(e) => upd(s.id, { pledge: Math.max(0, Number(e.target.value) || 0) })}
+                          className="num h-7 w-[78px] bg-transparent px-1 text-right text-[12px] text-fg outline-none"
+                          aria-label={`Pledge per year for ${s.units}`}
                         />
-                        <span className="num text-faint">%</span>
                       </span>
                     </td>
                     <td className="px-2 py-2.5">

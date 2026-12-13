@@ -25,6 +25,7 @@ export interface AssumptionRow {
 /** Fixed (non-slider) assumptions used across tabs. Slider inputs are listed from the model. */
 export const FIXED_ASSUMPTIONS: AssumptionRow[] = [
   { item: "Sample basket (25 instruments)", value: "Public identifiers", tag: "A", basis: "Illustrative; no internal data" },
+  { item: "Sponsor pledges above walk-away", value: "$85K + $60K + $25K / yr", tag: "A", basis: "Illustrative; each sponsor's cap" },
   { item: "Late-joiner catch-up", value: "1.5×", tag: "A", basis: "Case response, page 2" },
   { item: "Market renewal increase (uncapped)", value: "10% / yr", tag: "S", basis: "Substantive Research & BCG Expand, 2025" },
   { item: "AI charge range", value: "$30K–$1M", tag: "S", basis: "The TRADE, 14 Oct 2026" },

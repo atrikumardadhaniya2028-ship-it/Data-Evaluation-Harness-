@@ -82,6 +82,8 @@ export function tornado(v: ValueInputs, pct = 0.25) {
 }
 
 // ---------- Funding ----------
+// Basis: everything below splits the 3-year average effective cost AFTER active levers,
+// the same number the zone and the Negotiate screen use. Sponsors pledge dollars per year.
 
 export interface Sponsor {
   id: string;
@@ -89,37 +91,39 @@ export interface Sponsor {
   units: string;
   fit: "High" | "Medium";
   included: boolean;
-  share: number; // % of the bet tranche
+  pledge: number; // $/yr the sponsor will fund above walk-away (its cap)
   late: boolean;
 }
 
 export const DEFAULT_SPONSORS: Sponsor[] = [
-  { id: "fo", useCase: "Long-tail futures & options history", units: "Systematic Futures, Options", fit: "High", included: true, share: 50, late: false },
-  { id: "eq", useCase: "Cross-listing & ADR links", units: "Systematic Equities, Equity Arbitrage", fit: "High", included: true, share: 35, late: false },
-  { id: "cv", useCase: "Convertible hedge leg (stock + listed options)", units: "Convertibles", fit: "Medium", included: true, share: 15, late: false },
+  { id: "fo", useCase: "Long-tail futures & options history", units: "Systematic Futures, Options", fit: "High", included: true, pledge: 85_000, late: false },
+  { id: "eq", useCase: "Cross-listing & ADR links", units: "Systematic Equities, Equity Arbitrage", fit: "High", included: true, pledge: 60_000, late: false },
+  { id: "cv", useCase: "Convertible hedge leg (stock + listed options)", units: "Convertibles", fit: "Medium", included: true, pledge: 25_000, late: false },
 ];
 
 export const CATCH_UP = 1.5; // [A] late joiners pay 1.5×
 
 export interface FundingResult {
-  firm: number;
-  bet: number;
+  cost: number; // the 3-year average effective cost being split
+  firm: number; // central budget: min(cost, walk-away)
+  gap: number; // cost above walk-away (the bet)
+  pledged: number; // total sponsor pledges
+  covered: number; // part of the gap that pledges cover
+  unowned: number; // part of the gap nobody owns
   sponsorsIn: number;
-  shareTotal: number;
   rows: { id: string; pay: number; base: number; credit: number }[];
-  covered: number; // $ of the bet tranche with a named owner
-  sponsored: boolean;
+  sponsored: boolean; // every dollar of the gap has an owner
 }
 
-export function funding(fee: number, walkAway: number, sponsors: Sponsor[]): FundingResult {
-  const firm = Math.max(0, Math.min(fee, walkAway));
-  const bet = Math.max(0, fee - Math.max(0, walkAway));
-  const active = sponsors.filter((s) => s.included && s.share > 0);
-  const shareTotal = active.reduce((a, s) => a + s.share, 0);
-  const capped = Math.min(shareTotal, 100);
-  // Normalise only if over-subscribed; under-subscription leaves part of the bet unowned.
-  const scale = shareTotal > 100 ? 100 / shareTotal : 1;
-  const base = active.map((s) => ({ id: s.id, late: s.late, base: (bet * s.share * scale) / 100 }));
+export function funding(cost: number, walkAway: number, sponsors: Sponsor[]): FundingResult {
+  const w = Math.max(0, walkAway);
+  const firm = Math.max(0, Math.min(cost, w));
+  const gap = Math.max(0, cost - w);
+  const active = sponsors.filter((s) => s.included && s.pledge > 0);
+  const pledged = active.reduce((a, s) => a + s.pledge, 0);
+  const covered = Math.min(gap, pledged);
+  // Each sponsor funds its pro-rata part of the covered gap; late joiners pay 1.5×, credited back to on-time sponsors.
+  const base = active.map((s) => ({ id: s.id, late: s.late, base: pledged > 0 ? (covered * s.pledge) / pledged : 0 }));
   const surcharge = base.filter((b) => b.late).reduce((a, b) => a + b.base * (CATCH_UP - 1), 0);
   const onTimeBase = base.filter((b) => !b.late).reduce((a, b) => a + b.base, 0);
   const rows = base.map((b) => {
@@ -127,8 +131,7 @@ export function funding(fee: number, walkAway: number, sponsors: Sponsor[]): Fun
     const credit = onTimeBase > 0 ? (surcharge * b.base) / onTimeBase : 0;
     return { id: b.id, base: b.base, pay: b.base - credit, credit };
   });
-  const covered = (bet * capped) / 100;
-  return { firm, bet, sponsorsIn: active.length, shareTotal, rows, covered, sponsored: bet <= 0 || capped >= 99.999 };
+  return { cost, firm, gap, pledged, covered, unowned: gap - covered, sponsorsIn: active.length, rows, sponsored: gap <= pledged };
 }
 
 // ---------- Negotiation ----------
@@ -186,41 +189,78 @@ export function threeYear(fee: number, l: Levers): ThreeYear {
 export type Zone = "green" | "blue" | "amber" | "red";
 
 export const ZONE_META: Record<Zone, { label: string; color: string; call: string }> = {
-  green: { label: "Buy", color: "#2A785E", call: "Within the walk-away price: the firm tranche covers it." },
-  blue: { label: "Buy, sponsored", color: "#203650", call: "Above walk-away, but every dollar of the gap has a named sponsor." },
-  amber: { label: "Reshape", color: "#B27D2F", call: "Above what is owned: narrow the scope and lock the price before committing." },
-  red: { label: "Walk", color: "#AB594C", call: "Still above with every lever pulled: build key venues in-house + OpenFIGI." },
+  green: { label: "Buy", color: "#2A785E", call: "3-year cost is within the walk-away price: the central budget covers it." },
+  blue: { label: "Buy, sponsored", color: "#203650", call: "Above walk-away, but sponsor pledges cover every dollar of the gap." },
+  amber: { label: "Reshape", color: "#B27D2F", call: "Too expensive as quoted, but the levers bring it to Buy: negotiate them before committing." },
+  red: { label: "Walk", color: "#AB594C", call: "Even with every lever on, cost stays above walk-away + sponsor pledges: build key venues in-house + OpenFIGI." },
 };
+
+export type LeverKey = "scopeOn" | "creditOn" | "capOn" | "aiOn" | "historyOn";
+export const LEVER_KEYS: LeverKey[] = ["scopeOn", "creditOn", "capOn", "aiOn", "historyOn"];
+
+/** Every lever switched on, at the settings shown on its slider. */
+export const allLeversOn = (l: Levers): Levers => ({ ...l, scopeOn: true, creditOn: true, capOn: true, aiOn: true, historyOn: true });
+export const noLevers = (l: Levers): Levers => ({ ...l, scopeOn: false, creditOn: false, capOn: false, aiOn: false, historyOn: false });
+
+/**
+ * THE zone rule. One function, used by the verdict bar, the gauge, every screen and the memo.
+ *   cost        = 3-year average effective cost after active levers
+ *   green  Buy             cost ≤ walk-away
+ *   blue   Buy, sponsored  cost > walk-away and sponsor pledges cover the whole gap
+ *   amber  Reshape         neither, but with every lever on it would be green or blue
+ *   red    Walk            even with every lever on, cost > walk-away + pledges
+ */
+export function classify(cost: number, walkAway: number, pledged: number, allLeversCost: number): Zone {
+  const w = Math.max(0, walkAway);
+  const ceiling = w + pledged;
+  if (cost <= w) return "green";
+  if (cost <= ceiling) return "blue";
+  if (allLeversCost <= ceiling) return "amber";
+  return "red";
+}
 
 export interface Verdict {
   zone: Zone;
   walkAway: number;
   fee: number;
-  effective: number;
-  ceiling: number;
-  bestCase: number;
+  effective: number; // 3-yr avg cost after active levers
+  ceiling: number; // walk-away + sponsor pledges
+  pledged: number;
+  allLevers: number; // 3-yr avg cost with every lever on
+  allLeversZone: Zone; // where every lever lands (never amber)
+  baseline: number; // 3-yr avg cost with no levers
+  baselineZone: Zone;
+  leversOn: number;
 }
 
-/** Sponsor ceiling = walk-away + the part of the bet tranche that has a named owner. */
-export function verdict(walkAway: number, fee: number, fund: FundingResult, l: Levers): Verdict {
-  const ceiling = Math.max(0, walkAway) + fund.covered;
-  const effective = threeYear(fee, l).effective;
-  const bestCase = threeYear(fee, {
-    ...l,
-    scopeOn: true,
-    scopeCut: MAX_SCOPE_CUT,
-    creditOn: true,
-    capOn: true,
-    cap: Math.min(l.cap, 3),
-    aiOn: true,
-    historyOn: true,
-  }).effective;
-  let zone: Zone;
-  if (effective <= walkAway) zone = "green";
-  else if (effective <= ceiling && fund.sponsored) zone = "blue";
-  else if (bestCase <= ceiling) zone = "amber";
-  else zone = "red";
-  return { zone, walkAway, fee, effective, ceiling, bestCase };
+export function verdict(walkAway: number, fee: number, sponsors: Sponsor[], l: Levers): { verdict: Verdict; fund: FundingResult; three: ThreeYear } {
+  const three = threeYear(fee, l);
+  const fund = funding(three.effective, walkAway, sponsors);
+  const pledged = fund.pledged;
+  const allLevers = threeYear(fee, allLeversOn(l)).effective;
+  const baseline = threeYear(fee, noLevers(l)).effective;
+  const v: Verdict = {
+    zone: classify(three.effective, walkAway, pledged, allLevers),
+    walkAway,
+    fee,
+    effective: three.effective,
+    ceiling: Math.max(0, walkAway) + pledged,
+    pledged,
+    allLevers,
+    allLeversZone: classify(allLevers, walkAway, pledged, allLevers),
+    baseline,
+    baselineZone: classify(baseline, walkAway, pledged, allLevers),
+    leversOn: LEVER_KEYS.filter((k) => l[k]).length,
+  };
+  return { verdict: v, fund, three };
+}
+
+/** "Reshape → Buy after levers" when levers changed the zone; "Reshape → Buy with all levers" while still amber. */
+export function zoneChange(v: Verdict): string | null {
+  const L = (z: Zone) => ZONE_META[z].label;
+  if (v.leversOn > 0 && v.baselineZone !== v.zone) return `${L(v.baselineZone)} → ${L(v.zone)} after levers`;
+  if (v.zone === "amber") return `Reshape → ${L(v.allLeversZone)} with all levers`;
+  return null;
 }
 
 // ---------- Formatting ----------
@@ -233,7 +273,7 @@ export const fmtUSD = (x: number) => `${x < 0 ? "−" : ""}$${Math.round(Math.ab
 export function dialBands(v: Verdict) {
   const walkAway = Math.max(0, v.walkAway);
   const ceiling = Math.max(walkAway, v.ceiling);
-  const ratio = v.effective > 0 ? v.bestCase / v.effective : 1;
+  const ratio = v.effective > 0 ? v.allLevers / v.effective : 1;
   const amberTo = Math.max(ceiling, ratio > 0 ? ceiling / ratio : ceiling);
   // Scale anchored to the walk-away price so the needle visibly swings as fee and levers change.
   const max = Math.max(walkAway * 2.4, v.effective * 1.08, ceiling * 1.2, Math.min(amberTo, walkAway * 4) * 1.1, 1);
@@ -241,7 +281,7 @@ export function dialBands(v: Verdict) {
 }
 
 /** Effective cost if one lever were flipped: the lever's marginal impact. */
-export function leverImpact(fee: number, l: Levers, key: "scopeOn" | "creditOn" | "capOn" | "aiOn" | "historyOn") {
+export function leverImpact(fee: number, l: Levers, key: LeverKey) {
   const now = threeYear(fee, l).effective;
   const flipped = threeYear(fee, { ...l, [key]: !l[key] }).effective;
   return l[key] ? now - flipped : flipped - now; // ≤ 0 means the lever saves money

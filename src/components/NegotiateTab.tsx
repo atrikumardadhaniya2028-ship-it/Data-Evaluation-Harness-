@@ -4,10 +4,11 @@ import { ChevronDown, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { Bar } from "react-chartjs-2";
 import { tooltipStyle, useChartTokens } from "./chart-setup";
-import { MARKET_RENEWAL, ZONE_META, dialBands, fmtK, fmtM, fmtUSD, leverImpact, type Levers } from "@/lib/model";
+import { MARKET_RENEWAL, ZONE_META, dialBands, fmtK, fmtM, fmtUSD, leverImpact, zoneChange, type Levers } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { FeeControl } from "./FundingTab";
 import { NextStep, ScreenHeader } from "./screen";
+import { ZoneChange } from "./Verdict";
 import { Card, CardHead, Dial, Num, Slider, Switch, Tag, ZONE_TONE } from "./ui";
 
 type LeverKey = "scopeOn" | "creditOn" | "capOn" | "aiOn" | "historyOn";
@@ -55,21 +56,22 @@ export function NegotiateTab() {
   const z = ZONE_META[v.zone];
   const tone = ZONE_TONE[v.zone];
   const bands = dialBands(v);
+  const change = zoneChange(v);
   const leversOn = [l.scopeOn, l.creditOn, l.capOn, l.aiOn, l.historyOn].filter(Boolean).length;
 
   const answer =
     v.zone === "green" ? (
       <>Closed. At <b className="num font-semibold text-fg">{fmtM(v.effective)}</b>/yr the deal sits inside the walk-away price: buy.</>
     ) : v.zone === "blue" ? (
-      <>Closed with sponsors. <b className="num font-semibold text-fg">{fmtM(v.effective)}</b>/yr is above walk-away but within what sponsors own: buy.</>
+      <>Closed with sponsors. <b className="num font-semibold text-fg">{fmtM(v.effective)}</b>/yr is above walk-away, but sponsor pledges cover the gap (ceiling <b className="num font-semibold text-fg">{fmtM(v.ceiling)}</b>): buy.</>
     ) : v.zone === "amber" ? (
       <>
-        Not yet: <b className="num font-semibold text-fg">{fmtM(v.effective)}</b>/yr vs a <b className="num font-semibold text-fg">{fmtM(v.ceiling)}</b> ceiling. With every lever pulled it
-        reaches <b className="num font-semibold text-fg">{fmtM(v.bestCase)}</b>, so reshape the deal and lock the price.
+        Not yet: <b className="num font-semibold text-fg">{fmtM(v.effective)}</b>/yr vs a <b className="num font-semibold text-fg">{fmtM(v.ceiling)}</b> ceiling (walk-away + pledges). With every lever on it
+        falls to <b className="num font-semibold text-fg">{fmtM(v.allLevers)}</b>, which is {ZONE_META[v.allLeversZone].label}: reshape the deal and lock the price.
       </>
     ) : (
       <>
-        No. Even with every lever it costs <b className="num font-semibold text-fg">{fmtM(v.bestCase)}</b>/yr against a {fmtM(v.ceiling)} ceiling. Walk: build key venues in-house + OpenFIGI.
+        No. Even with every lever on it costs <b className="num font-semibold text-fg">{fmtM(v.allLevers)}</b>/yr against a {fmtM(v.ceiling)} ceiling (walk-away + pledges). Walk: build key venues in-house + OpenFIGI.
       </>
     );
 
@@ -158,14 +160,15 @@ export function NegotiateTab() {
                 {z.label}
               </span>
             </div>
+            {change && <ZoneChange text={change} className="mt-2 inline-flex" />}
             <div className="mx-auto mt-2 max-w-[360px]">
               <Dial value={v.effective} bands={bands} size={320} />
             </div>
             <div className="mt-1 grid grid-cols-3 divide-x divide-line rounded-lg border border-line text-center">
               {[
                 { k: "Walk-away", v: v.walkAway, c: "text-buy" },
-                { k: "Sponsor ceiling", v: v.ceiling, c: "text-sponsor" },
-                { k: "Best case", v: v.bestCase, c: "text-fg" },
+                { k: "Walk-away + pledges", v: v.ceiling, c: "text-sponsor" },
+                { k: "All levers on", v: v.allLevers, c: "text-fg" },
               ].map((x) => (
                 <div key={x.k} className="px-2 py-2">
                   <div className="text-[10px] uppercase tracking-wider text-faint">{x.k}</div>
