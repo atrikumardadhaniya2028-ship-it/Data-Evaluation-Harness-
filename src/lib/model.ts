@@ -228,3 +228,21 @@ export function verdict(walkAway: number, fee: number, fund: FundingResult, l: L
 export const fmtM = (x: number, dp = 2) => `${x < 0 ? "−" : ""}$${(Math.abs(x) / 1e6).toFixed(dp)}M`;
 export const fmtK = (x: number) => `${x < 0 ? "−" : ""}$${Math.round(Math.abs(x) / 1000).toLocaleString("en-US")}K`;
 export const fmtUSD = (x: number) => `${x < 0 ? "−" : ""}$${Math.round(Math.abs(x)).toLocaleString("en-US")}`;
+
+/** Gauge bands: green to walk-away, blue to sponsor ceiling, amber while full levers can still reach it, red beyond. */
+export function dialBands(v: Verdict) {
+  const walkAway = Math.max(0, v.walkAway);
+  const ceiling = Math.max(walkAway, v.ceiling);
+  const ratio = v.effective > 0 ? v.bestCase / v.effective : 1;
+  const amberTo = Math.max(ceiling, ratio > 0 ? ceiling / ratio : ceiling);
+  // Scale anchored to the walk-away price so the needle visibly swings as fee and levers change.
+  const max = Math.max(walkAway * 2.4, v.effective * 1.08, ceiling * 1.2, Math.min(amberTo, walkAway * 4) * 1.1, 1);
+  return { walkAway, ceiling, amberTo, max };
+}
+
+/** Effective cost if one lever were flipped: the lever's marginal impact. */
+export function leverImpact(fee: number, l: Levers, key: "scopeOn" | "creditOn" | "capOn" | "aiOn" | "historyOn") {
+  const now = threeYear(fee, l).effective;
+  const flipped = threeYear(fee, { ...l, [key]: !l[key] }).effective;
+  return l[key] ? now - flipped : flipped - now; // ≤ 0 means the lever saves money
+}

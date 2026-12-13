@@ -1,19 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { Bar } from "react-chartjs-2";
-import { C } from "./chart-setup";
-import { parseUserIdentifier } from "@/lib/basket";
-import type { GapSummary, UnderlyingLink } from "@/lib/linkage";
+import { Play, Plus, RotateCw, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { AssetClass } from "@/lib/figi-types";
+import type { GapRow, GapSummary, UnderlyingLink } from "@/lib/linkage";
 import { useStore } from "@/lib/store";
-import { Card, Kpi, SectionHead } from "./ui";
-
-const LINK_TEXT: Record<UnderlyingLink, { text: string; color: string }> = {
-  yes: { text: "Yes", color: C.green },
-  "name-only": { text: "No: name only", color: C.red },
-  "no-field": { text: "No field", color: C.red },
-  "n/a": { text: "n/a", color: "#94a3b8" },
-};
+import { NextStep, ScreenHeader } from "./screen";
+import { Button, Card, Num, Pill, Segmented, Skeleton } from "./ui";
 
 export function gapConclusion(g: GapSummary): string {
   if (g.mapped === 0) return "Run the check to see what free identifiers already link.";
@@ -23,184 +16,219 @@ export function gapConclusion(g: GapSummary): string {
       ? "None of the mapped instruments depends on another asset class."
       : `${g.crossLinked === 0 ? "None" : `Only ${g.crossLinked}`} of the ${g.needsLink} instruments that depend on another asset class (${g.pctCross.toFixed(0)}%) carry a machine-readable link to it` +
         (g.nameOnly ? `; ${g.nameOnly} are related only by name.` : ".");
-  const call =
-    g.needsLink === 0
-      ? ""
-      : g.pctCross < 50
-        ? " The cross-asset links are the gap worth paying for; cross-venue matching is not."
-        : " Free FIGI already covers most cross-asset links, so the paid gap is thin.";
+  const call = g.needsLink === 0 ? "" : g.pctCross < 50 ? " The cross-asset links are the gap worth paying for; cross-venue matching is not." : " Free FIGI already covers most cross-asset links, so the paid gap is thin.";
   return `${venue} ${cross}${call}`;
 }
 
-export function GapTab() {
-  const { basket, setBasket, figi, figiLoading, figiError, runFigi, gap } = useStore();
-  const [text, setText] = useState("");
-  const [addErr, setAddErr] = useState<string | null>(null);
+const LINK: Record<UnderlyingLink, { label: string; tone: "buy" | "red" | "muted" }> = {
+  yes: { label: "Linked", tone: "buy" },
+  "name-only": { label: "Name only", tone: "red" },
+  "no-field": { label: "No field", tone: "red" },
+  "n/a": { label: "n/a", tone: "muted" },
+};
 
-  const add = async () => {
-    const item = parseUserIdentifier(text);
-    if (!item) return;
-    if (basket.length >= 60) return setAddErr("Basket is capped at 60 instruments.");
-    setAddErr(null);
-    const next = [...basket, item];
-    setBasket(next);
-    setText("");
-    if (figi) await runFigi(next);
+const CLASS_ORDER: AssetClass[] = ["Equity", "ADR", "ETF", "Listed option", "Index future", "Convertible"];
+
+type Filter = "all" | "free" | "gap";
+
+function Bar({ pct, tone }: { pct: number; tone: "buy" | "red" }) {
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+      <div className={`h-full rounded-full transition-all duration-700 ${tone === "buy" ? "bg-buy" : "bg-red"}`} style={{ width: `${Math.max(pct, pct > 0 ? 2 : 0)}%` }} />
+    </div>
+  );
+}
+
+export function GapTab() {
+  const { figi, figiLoading, runFigi, gap, addTicker, removeTicker } = useStore();
+  const [text, setText] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const rows = useMemo(() => {
+    const r = gap.rows;
+    if (filter === "free") return r.filter((x) => x.acrossVenues);
+    if (filter === "gap") return r.filter((x) => x.toUnderlying === "name-only" || x.toUnderlying === "no-field");
+    return r;
+  }, [gap.rows, filter]);
+
+  const byClass = useMemo(
+    () =>
+      CLASS_ORDER.map((c) => {
+        const rs = gap.rows.filter((r) => r.item.assetClass === c && r.result?.status === "ok");
+        return { c, n: rs.length, venue: rs.filter((r) => r.acrossVenues).length };
+      }).filter((x) => x.n > 0),
+    [gap.rows],
+  );
+
+  const answer = !figi
+    ? "Run the free OpenFIGI check on a sample basket. Stage 0 costs nothing."
+    : gap.needsLink === 0
+      ? "No instrument in the basket depends on another asset class."
+      : gap.pctCross < 50
+        ? `Yes. ${gap.crossLinked === 0 ? "None" : gap.crossLinked} of ${gap.needsLink} cross-asset links exist in free FIGI, while ${gap.pctVenue.toFixed(0)}% of cross-venue matching is already free.`
+        : `Thin. Free FIGI already links ${gap.pctCross.toFixed(0)}% of cross-asset relationships.`;
+
+  const counts = {
+    all: gap.rows.length,
+    free: gap.rows.filter((x) => x.acrossVenues).length,
+    gap: gap.rows.filter((x) => x.toUnderlying === "name-only" || x.toUnderlying === "no-field").length,
   };
-  const remove = (id: string) => setBasket(basket.filter((b) => b.id !== id));
 
   return (
     <div>
-      <SectionHead label="Step 1 · Gap check" title="Is there a gap worth paying for?">
-        Stage 0, at no cost: map a sample basket through the free OpenFIGI API. Whatever FIGI already links is not worth paying for. The value sits in what it
-        cannot link.
-      </SectionHead>
+      <ScreenHeader
+        id="gap"
+        tone={!figi ? "muted" : gap.pctCross < 50 ? "buy" : "amber"}
+        answer={answer}
+        actions={
+          <Button onClick={() => runFigi()} disabled={figiLoading}>
+            {figi ? <RotateCw size={14} className={figiLoading ? "animate-spin" : ""} /> : <Play size={14} />}
+            {figiLoading ? "Mapping…" : figi ? "Re-run check" : "Run OpenFIGI check"}
+          </Button>
+        }
+      />
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => runFigi()}
-          disabled={figiLoading}
-          className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-white hover:bg-[#152b4a] disabled:opacity-60"
-        >
-          {figiLoading ? "Checking OpenFIGI…" : figi ? "Re-run OpenFIGI check" : "Run OpenFIGI check"}
-        </button>
-        <form
-          className="flex flex-1 flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            add();
-          }}
-        >
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add: ISIN, 'AAPL US', 'ESM7 Index', OCC option symbol"
-            className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
-            maxLength={40}
-          />
-          <button type="submit" className="rounded-md border border-navy px-3 py-2 text-sm font-semibold text-navy hover:bg-panel">
-            Add to basket
-          </button>
-        </form>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Card className="flex flex-col gap-2">
+          <span className="eyebrow">Linked across venues · free</span>
+          {figi ? <Num value={gap.pctVenue} format={(x) => `${x.toFixed(0)}%`} className="text-[28px] font-semibold leading-none text-buy" /> : <Skeleton className="h-7 w-20" />}
+          <Bar pct={figi ? gap.pctVenue : 0} tone="buy" />
+          <span className="num text-[11px] text-muted">{figi ? `${gap.venueLinked} of ${gap.mapped} instruments share a FIGI across venues` : "—"}</span>
+        </Card>
+        <Card className="flex flex-col gap-2">
+          <span className="eyebrow">Linked across asset classes · the gap</span>
+          {figi ? <Num value={gap.pctCross} format={(x) => `${x.toFixed(0)}%`} className="text-[28px] font-semibold leading-none text-red" /> : <Skeleton className="h-7 w-20" />}
+          <Bar pct={figi ? gap.pctCross : 0} tone="red" />
+          <span className="num text-[11px] text-muted">{figi ? `${gap.crossLinked} of ${gap.needsLink} ADRs, futures, options, convertibles` : "—"}</span>
+        </Card>
+        <Card className="flex flex-col gap-2">
+          <span className="eyebrow">Venue linkage by class</span>
+          <div className="flex flex-col gap-1.5">
+            {figi
+              ? byClass.map((b) => (
+                  <div key={b.c} className="grid grid-cols-[92px_1fr_40px] items-center gap-2 text-[11px]">
+                    <span className="truncate text-fg-2">{b.c}</span>
+                    <Bar pct={(100 * b.venue) / b.n} tone={b.venue / b.n >= 0.5 ? "buy" : "red"} />
+                    <span className="num text-right text-muted">
+                      {b.venue}/{b.n}
+                    </span>
+                  </div>
+                ))
+              : Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-3 w-full" />)}
+          </div>
+        </Card>
       </div>
-      {addErr && <p className="mb-2 text-sm text-red">{addErr}</p>}
-      {figiError && <p className="mb-3 rounded bg-[#f6e6e3] p-2 text-sm text-red">OpenFIGI check failed: {figiError}</p>}
-      {figi && (
-        <p className="mb-4 text-xs text-slate-600">
-          {figi.source === "live" ? (
-            <>
-              <b className="text-green">Live</b> from the OpenFIGI v3 mapping API · {figi.batches} batch{figi.batches === 1 ? "" : "es"} ·{" "}
-              {figi.retries} retr{figi.retries === 1 ? "y" : "ies"} · {(figi.elapsedMs / 1000).toFixed(1)}s · {figi.keyUsed ? "API key in use" : "no API key (public limits)"}
-            </>
-          ) : (
-            <>
-              <b className="text-amber">Snapshot pulled on {figi.snapshotDate}</b>: OpenFIGI was unavailable{figi.source === "mixed" ? " for some batches" : ""}, so stored results are shown.
-            </>
-          )}
-        </p>
-      )}
 
       {figi && (
-        <div className="mb-5 grid gap-4 md:grid-cols-3">
-          <Kpi label="Linked across venues (free)" value={`${gap.pctVenue.toFixed(0)}%`} color={C.green} sub={`${gap.venueLinked} of ${gap.mapped} mapped instruments`} />
-          <Kpi label="Linked across asset classes (the gap)" value={`${gap.pctCross.toFixed(0)}%`} color={C.red} sub={`${gap.crossLinked} of ${gap.needsLink} ADRs, futures, options, convertibles`} />
-          <Card>
-            <div className="h-36">
-              <Bar
-                data={{
-                  labels: ["Across venues", "Across asset classes"],
-                  datasets: [{ data: [gap.pctVenue, gap.pctCross], backgroundColor: [C.green, C.red], borderRadius: 3, barThickness: 34 }],
-                }}
-                options={{
-                  maintainAspectRatio: false,
-                  plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${Number(c.raw).toFixed(0)}% linked` } } },
-                  scales: { y: { min: 0, max: 100, ticks: { callback: (v) => `${v}%` }, grid: { color: C.grid } }, x: { grid: { display: false } } },
-                }}
-              />
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {figi && (
-        <div className="mb-5 border-l-4 border-green bg-mint/50 p-3 text-sm text-navy">
-          <b>What the data says: </b>
+        <div className="mt-3 rounded-xl border border-line bg-surface-2/60 px-4 py-3 text-[13px] leading-relaxed text-fg-2">
+          <span className="font-medium text-fg">What the data says · </span>
           {gapConclusion(gap)}
+          {figi.source !== "live" && <span className="ml-1 text-amber">Snapshot pulled on {figi.snapshotDate}.</span>}
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200">
-        <table className="w-full min-w-[860px] text-left text-xs">
-          <thead>
-            <tr className="bg-navy text-white">
-              <th className="p-2">Instrument</th>
-              <th className="p-2">Class</th>
-              <th className="p-2">Venue</th>
-              <th className="p-2">FIGI</th>
-              <th className="p-2">Share-class FIGI</th>
-              <th className="p-2">Security type</th>
-              <th className="p-2">Linked across venues?</th>
-              <th className="p-2">Linked to underlying?</th>
-              <th className="p-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {gap.rows.map(({ item, result, acrossVenues, toUnderlying, hint }) => {
-              const p = result?.primary;
-              const lk = LINK_TEXT[toUnderlying];
-              return (
-                <tr key={item.id} className="border-b border-slate-100 align-top odd:bg-white even:bg-panel/40">
-                  <td className="p-2">
-                    <div className="font-semibold text-navy">{item.label}</div>
-                    <div className="font-mono text-[10px] text-slate-500">
-                      {item.idType}: {item.idValue.trim()}
-                      {item.userAdded && <span className="ml-1 rounded bg-mint px-1 text-green">added</span>}
-                    </div>
-                  </td>
-                  <td className="p-2">{item.assetClass}</td>
-                  <td className="p-2 font-mono">{p ? `${p.exchCode}` : "–"}</td>
-                  <td className="p-2 font-mono">{p?.figi ?? (result ? <span className="text-red">{result.message}</span> : "–")}</td>
-                  <td className="p-2 font-mono">{p ? p.shareClassFIGI ?? <span className="text-slate-400">none</span> : "–"}</td>
-                  <td className="p-2">{p ? `${p.securityType ?? ""}${p.securityType2 && p.securityType2 !== p.securityType ? ` · ${p.securityType2}` : ""}` : "–"}</td>
-                  <td className="p-2">
-                    {acrossVenues === null ? (
-                      "–"
-                    ) : (
-                      <span style={{ color: acrossVenues ? C.green : C.red }} className="font-semibold">
-                        {acrossVenues ? `Yes · ${result!.linkedVenues.length} venues` : "No · 1 venue"}
-                      </span>
-                    )}
-                  </td>
-                  <td className="p-2" title={hint}>
-                    {result?.status === "ok" ? (
-                      <>
-                        <span className="font-semibold" style={{ color: lk.color }}>
-                          {lk.text}
-                        </span>
-                        {hint && <div className="text-[10px] text-slate-500">{hint}</div>}
-                      </>
-                    ) : (
-                      "–"
-                    )}
-                  </td>
-                  <td className="p-2">
-                    {item.userAdded && (
-                      <button type="button" onClick={() => remove(item.id)} className="text-slate-400 hover:text-red" aria-label={`Remove ${item.label}`}>
-                        ×
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="mt-2 text-[11px] text-slate-500">
-        Sample basket is illustrative; public identifiers only. &quot;Linked across venues&quot; = the listing&apos;s share-class FIGI (or composite FIGI for options) spans
-        more than one venue. &quot;Linked to underlying&quot; = some FIGI on the instrument equals a FIGI on its underlying. FIGI v3 has no underlying field.
-      </p>
+      <Card pad={false} className="mt-5 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <div className="mr-auto">
+            <div className="text-[13px] font-semibold">Sample basket</div>
+            <div className="text-[11px] text-muted">Illustrative · public identifiers only</div>
+          </div>
+          <Segmented<Filter>
+            size="sm"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: <>All <span className="num text-faint">{counts.all}</span></> },
+              { value: "free", label: <>Free links <span className="num text-faint">{figi ? counts.free : "–"}</span></> },
+              { value: "gap", label: <>Gap <span className="num text-faint">{figi ? counts.gap : "–"}</span></> },
+            ]}
+          />
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await addTicker(text)) setText("");
+            }}
+          >
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="ISIN, AAPL US, ESM7 Index…"
+              maxLength={40}
+              className="num h-7 w-44 rounded-md border border-line bg-surface-2 px-2 text-xs text-fg outline-none placeholder:font-sans placeholder:text-faint focus:border-line-strong"
+              aria-label="Add an identifier to the basket"
+            />
+            <Button size="sm" variant="outline" type="submit" disabled={!text.trim()}>
+              <Plus size={13} /> Add
+            </Button>
+          </form>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-[12px]">
+            <thead>
+              <tr className="border-b border-line text-[10.5px] uppercase tracking-wider text-faint">
+                <th className="px-4 py-2 font-medium">Instrument</th>
+                <th className="px-2 py-2 font-medium">Class</th>
+                <th className="px-2 py-2 font-medium">Venue</th>
+                <th className="px-2 py-2 font-medium">FIGI</th>
+                <th className="px-2 py-2 font-medium">Share-class FIGI</th>
+                <th className="px-2 py-2 font-medium">Security type</th>
+                <th className="px-2 py-2 text-right font-medium">Venues</th>
+                <th className="px-2 py-2 font-medium">Across venues</th>
+                <th className="px-2 py-2 font-medium">To underlying</th>
+                <th className="w-8" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <Row key={r.item.id} r={r} loading={figiLoading && !r.result} onRemove={() => removeTicker(r.item.id)} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="border-t border-line px-4 py-2 text-[11px] text-muted">
+          Across venues = the listing&apos;s share-class (or composite) FIGI spans more than one venue. To underlying = some FIGI on the instrument equals one on its underlying. FIGI v3 has no
+          underlying field.
+        </div>
+      </Card>
+
+      <NextStep from="gap" />
     </div>
+  );
+}
+
+function Row({ r, loading, onRemove }: { r: GapRow; loading: boolean; onRemove: () => void }) {
+  const p = r.result?.primary;
+  const lk = LINK[r.toUnderlying];
+  const sk = <Skeleton className="h-3 w-20" />;
+  const dash = <span className="text-faint">—</span>;
+  return (
+    <tr className="group border-b border-line/70 last:border-0 hover:bg-surface-2/60">
+      <td className="px-4 py-2">
+        <div className="font-medium text-fg">{r.item.label}</div>
+        <div className="num text-[10.5px] text-faint">
+          {r.item.idType} {r.item.idValue.trim()}
+          {r.item.userAdded && <span className="ml-1.5 rounded bg-primary/30 px-1 font-sans text-primary-text">added</span>}
+        </div>
+      </td>
+      <td className="px-2 py-2 text-fg-2">{r.item.assetClass}</td>
+      <td className="num px-2 py-2 text-fg-2">{loading ? sk : p?.exchCode?.split(" ")[0] ?? dash}</td>
+      <td className="num px-2 py-2 text-fg">{loading ? sk : p?.figi ?? (r.result ? <span className="font-sans text-red">{r.result.message}</span> : dash)}</td>
+      <td className="num px-2 py-2 text-fg-2">{loading ? sk : p ? p.shareClassFIGI ?? <span className="text-faint">none</span> : dash}</td>
+      <td className="px-2 py-2 text-fg-2">{loading ? sk : p ? p.securityType2 && p.securityType2 !== p.securityType ? `${p.securityType} · ${p.securityType2}` : p.securityType : dash}</td>
+      <td className="num px-2 py-2 text-right text-fg">{loading ? sk : r.result?.status === "ok" ? r.result.linkedVenues.length : dash}</td>
+      <td className="px-2 py-2">{loading ? sk : r.acrossVenues === null ? dash : r.acrossVenues ? <Pill tone="buy">Linked</Pill> : <Pill tone="red">1 venue</Pill>}</td>
+      <td className="px-2 py-2" title={r.hint}>
+        {loading ? sk : r.result?.status === "ok" ? <Pill tone={lk.tone}>{lk.label}</Pill> : dash}
+      </td>
+      <td className="pr-3">
+        {r.item.userAdded && (
+          <button type="button" onClick={onRemove} className="rounded p-1 text-faint opacity-0 hover:bg-surface-3 hover:text-red group-hover:opacity-100" aria-label={`Remove ${r.item.label}`}>
+            <X size={13} />
+          </button>
+        )}
+      </td>
+    </tr>
   );
 }

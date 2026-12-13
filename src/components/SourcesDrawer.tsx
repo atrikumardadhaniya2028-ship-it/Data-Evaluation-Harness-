@@ -1,5 +1,6 @@
 "use client";
 
+import { ExternalLink, X } from "lucide-react";
 import { useEffect } from "react";
 import { VALUE_INPUTS, fmtUSD } from "@/lib/model";
 import { FIXED_ASSUMPTIONS, SOURCES } from "@/lib/sources";
@@ -9,30 +10,30 @@ import { Tag } from "./ui";
 export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
   const { inputs, fee, levers } = useStore();
   const rows = [
-    ...VALUE_INPUTS.map((d) => ({ item: d.label, value: d.unit.startsWith("$") ? fmtUSD(inputs[d.key]) : `${inputs[d.key]} ${d.unit}`, tag: d.tag, basis: d.note })),
+    ...VALUE_INPUTS.map((d) => ({ item: d.label, value: d.unit.startsWith("$") ? fmtUSD(inputs[d.key]) : `${inputs[d.key]} ${d.unit === "#" ? "" : d.unit}`, tag: d.tag, basis: d.note })),
     { item: "Quoted annual fee", value: fmtUSD(fee), tag: "A" as const, basis: "Illustrative quote; replace with the vendor's number." },
     { item: "Prepaid evaluation fee", value: fmtUSD(levers.evalFee), tag: "A" as const, basis: "Illustrative." },
-    { item: "AI charge if not in today's fee", value: `${fmtUSD(levers.aiCharge)} / yr (yrs 2–3)`, tag: "A" as const, basis: "Chosen inside the $30K–$1M range [S]." },
+    { item: "AI charge if not in today's fee", value: `${fmtUSD(levers.aiCharge)}/yr, yrs 2–3`, tag: "A" as const, basis: "Chosen inside the sourced $30K–$1M range." },
     { item: "Cost to re-buy history on exit", value: fmtUSD(levers.exitCost), tag: "A" as const, basis: "Illustrative; purge-on-exit flagged by the FCA (2024)." },
     ...FIXED_ASSUMPTIONS,
   ];
   return (
-    <table className="w-full text-left text-xs">
+    <table className="w-full text-left text-[11.5px]">
       <thead>
-        <tr className="bg-navy text-white">
-          <th className="p-1.5">Input</th>
-          <th className="p-1.5">Value</th>
-          <th className="p-1.5">Tag</th>
-          {!compact && <th className="p-1.5">Basis</th>}
+        <tr className="border-b border-line-strong text-[10px] uppercase tracking-wider text-faint">
+          <th className="py-1 pr-2 font-medium">Input</th>
+          <th className="py-1 pr-2 text-right font-medium">Value</th>
+          <th className="py-1 font-medium">Tag</th>
+          {!compact && <th className="py-1 pl-2 font-medium">Basis</th>}
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => (
-          <tr key={r.item} className="border-b border-slate-100 align-top">
-            <td className="p-1.5">{r.item}</td>
-            <td className="tabular whitespace-nowrap p-1.5">{r.value}</td>
-            <td className="p-1.5">{compact ? `[${r.tag}]` : <Tag kind={r.tag} note={r.basis} />}</td>
-            {!compact && <td className="p-1.5 text-slate-600">{r.basis}</td>}
+          <tr key={r.item} className="border-b border-line align-top">
+            <td className="py-1 pr-2 text-fg-2">{r.item}</td>
+            <td className="num whitespace-nowrap py-1 pr-2 text-right text-fg">{r.value}</td>
+            <td className="py-1">{compact ? <span className="num text-muted">[{r.tag}]</span> : <Tag kind={r.tag} note={r.basis} />}</td>
+            {!compact && <td className="py-1 pl-2 text-muted">{r.basis}</td>}
           </tr>
         ))}
       </tbody>
@@ -42,21 +43,21 @@ export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
 
 export function SourcesTable({ compact = false }: { compact?: boolean }) {
   return (
-    <table className="w-full text-left text-xs">
+    <table className="w-full text-left text-[11.5px]">
       <thead>
-        <tr className="bg-navy text-white">
-          <th className="p-1.5">Claim</th>
-          <th className="p-1.5">Source</th>
+        <tr className="border-b border-line-strong text-[10px] uppercase tracking-wider text-faint">
+          <th className="py-1 pr-2 font-medium">Claim</th>
+          <th className="py-1 font-medium">Source</th>
         </tr>
       </thead>
       <tbody>
         {SOURCES.map((s) => (
-          <tr key={s.claim} className="border-b border-slate-100 align-top">
-            <td className="p-1.5">{s.claim}</td>
-            <td className={`p-1.5 ${compact ? "" : "text-slate-600"}`}>
-              {s.url ? (
-                <a className="underline" href={s.url} target="_blank" rel="noreferrer">
-                  {s.source}
+          <tr key={s.claim} className="border-b border-line align-top">
+            <td className="py-1 pr-2 text-fg-2">{s.claim}</td>
+            <td className="py-1 text-muted">
+              {s.url && !compact ? (
+                <a className="inline-flex items-center gap-1 text-primary-text hover:underline" href={s.url} target="_blank" rel="noreferrer">
+                  {s.source} <ExternalLink size={11} />
                 </a>
               ) : (
                 s.source
@@ -71,37 +72,40 @@ export function SourcesTable({ compact = false }: { compact?: boolean }) {
 
 export function SourcesDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  if (!open) return null;
+  }, [open, onClose]);
   return (
-    <div className="no-print fixed inset-0 z-50 flex justify-end bg-black/30" onClick={onClose}>
+    <div className={`no-print fixed inset-0 z-50 transition-opacity duration-200 ${open ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`} aria-hidden={!open}>
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
       <aside
         role="dialog"
         aria-label="Sources and assumptions"
-        className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className={`absolute inset-y-0 right-0 flex w-full max-w-[560px] flex-col border-l border-line bg-surface shadow-2xl transition-transform duration-300 ease-out ${open ? "translate-x-0" : "translate-x-full"}`}
       >
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between border-b border-line px-5 py-4">
           <div>
-            <div className="label">Sources & assumptions</div>
-            <h2 className="mt-1 text-lg font-bold text-navy">Every number is tagged</h2>
+            <div className="eyebrow">Sources & assumptions</div>
+            <h2 className="mt-1 text-[17px] font-semibold text-fg">Every number is tagged</h2>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+              <span className="flex items-center gap-1"><Tag kind="S" note="Taken from a cited public source." /> sourced</span>
+              <span className="flex items-center gap-1"><Tag kind="D" note="Computed from sourced figures." /> derived</span>
+              <span className="flex items-center gap-1"><Tag kind="A" note="Illustrative; replaced with the firm's own numbers at Stage 0." /> assumption</span>
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="rounded px-2 text-2xl leading-none text-slate-500 hover:bg-panel" aria-label="Close">
-            ×
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg" aria-label="Close">
+            <X size={16} />
           </button>
         </div>
-        <p className="mt-2 text-xs text-slate-600">
-          <Tag kind="S" note="Taken from a cited public source." /> sourced · <Tag kind="D" note="Computed from sourced figures." /> derived from sourced data ·{" "}
-          <Tag kind="A" note="Illustrative; to be replaced with the firm's own numbers at Stage 0." /> assumption
-        </p>
-        <h3 className="mt-5 mb-2 text-sm font-bold text-navy">Sources</h3>
-        <SourcesTable />
-        <h3 className="mt-5 mb-2 text-sm font-bold text-navy">Assumptions ledger (live values)</h3>
-        <AssumptionsLedger />
-        <p className="mt-4 text-[11px] text-slate-500">Identifier data: OpenFIGI API (public). No scraping, no internal data.</p>
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          <h3 className="mb-2 text-[13px] font-semibold text-fg">Sources</h3>
+          <SourcesTable />
+          <h3 className="mb-2 mt-6 text-[13px] font-semibold text-fg">Assumptions ledger · live values</h3>
+          <AssumptionsLedger />
+          <p className="mt-4 text-[11px] text-faint">Identifier data: OpenFIGI API (public). No scraping, no internal data.</p>
+        </div>
       </aside>
     </div>
   );
