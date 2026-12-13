@@ -1,26 +1,107 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-navy: #1b365d;
+  --color-green: #2a785e;
+  --color-label: #2a7f62;
+  --color-sponsor: #203650;
+  --color-teal: #23667f;
+  --color-amber: #b27d2f;
+  --color-red: #ab594c;
+  --color-mint: #d7ece3;
+  --color-panel: #eef2f7;
+  --font-sans: Arial, Helvetica, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: #ffffff;
+  color: #1f2a37;
   font-family: Arial, Helvetica, sans-serif;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-label);
+}
+
+.hatch {
+  background-color: #203650;
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.22) 0 6px, transparent 6px 12px);
+}
+
+input[type="range"] {
+  accent-color: #1b365d;
+  width: 100%;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tag tooltip: hover on desktop, focus (tap) on mobile */
+.tag-tip {
+  position: relative;
+}
+.tag-tip > .tip {
+  display: none;
+}
+.tag-tip:hover > .tip,
+.tag-tip:focus > .tip,
+.tag-tip:focus-within > .tip {
+  display: block;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  html,
+  body {
+    background: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  .memo {
+    font-size: 9.5px;
+    line-height: 1.3;
+  }
+  .memo h1 {
+    font-size: 15px;
+  }
+  .memo .keep {
+    break-inside: avoid;
+  }
+  .memo table {
+    font-size: 7.5px;
+    line-height: 1.2;
+  }
+  .memo th,
+  .memo td {
+    padding: 1px 3px !important;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
