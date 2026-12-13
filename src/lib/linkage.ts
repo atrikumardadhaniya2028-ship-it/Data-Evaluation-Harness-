@@ -4,6 +4,9 @@ import { SHEET_COLUMNS, jobKey, type AssetClass, type FigiResult, type SheetRow 
 // Everything on the results screen is computed here from the sheet + what OpenFIGI returned.
 // Nothing is hardcoded: change a row, re-run, and every number moves.
 
+/** Relationship that is venue matching (same shares on another venue), not a cross-asset link. */
+export const VENUE_LINK = "Listing of";
+
 export type RowStatus = "invalid" | "pending" | "mapped" | "multiple" | "not-found" | "error";
 export type LinkResult = "native" | "needs-mapping" | "unmapped" | "pending" | "none";
 export type Outcome = "linked-free" | "needs-mapping" | "unmapped" | "mapped-only";
@@ -44,7 +47,9 @@ export interface Analysis {
   venueLinked: number;
   pctVenue: number;
   sheetGroups: number; // share classes that appear on 2+ exchanges within the sheet
-  declared: number; // rows with a declared underlying (run)
+  declared: number; // rows with a declared cross-asset underlying (run); listings excluded
+  listings: number; // declared "Listing of" rows (run): venue matching, not cross-asset
+  listingsNative: number; // ...that OpenFIGI already links
   native: number; // ...resolved natively by OpenFIGI fields
   needsMapping: number; // both sides mapped, no shared FIGI
   linkUnmapped: number; // one side not found
@@ -141,7 +146,9 @@ export function analyse(sheet: SheetRow[], results: Record<string, FigiResult>):
   const done = runnable.filter((r) => r.status !== "pending");
   const mappedRows = done.filter((r) => r.status === "mapped" || r.status === "multiple");
   const venueLinked = mappedRows.filter((r) => r.venueLinked).length;
-  const declaredRows = rows.filter((r) => r.declared && r.link !== "pending" && r.link !== "none");
+  const linkRows = rows.filter((r) => r.declared && r.link !== "pending" && r.link !== "none");
+  const declaredRows = linkRows.filter((r) => r.check.relationship !== VENUE_LINK);
+  const listingRows = linkRows.filter((r) => r.check.relationship === VENUE_LINK);
   const native = declaredRows.filter((r) => r.link === "native").length;
   const needsMapping = declaredRows.filter((r) => r.link === "needs-mapping").length;
   const linkUnmapped = declaredRows.filter((r) => r.link === "unmapped").length;
@@ -171,6 +178,8 @@ export function analyse(sheet: SheetRow[], results: Record<string, FigiResult>):
     pctVenue: pct(venueLinked, mappedRows.length),
     sheetGroups,
     declared: declaredRows.length,
+    listings: listingRows.length,
+    listingsNative: listingRows.filter((r) => r.link === "native").length,
     native,
     needsMapping,
     linkUnmapped,
@@ -198,6 +207,11 @@ export function conclude(a: Analysis): string {
         ".",
     );
   } else parts.push("No cross-asset links declared: add underlying identifiers to test them.");
+  if (a.listings) {
+    const all = a.listingsNative === a.listings;
+    const how = all ? (a.listings === 1 ? "resolves" : "all resolve") : `${a.listingsNative} of them ${a.listingsNative === 1 ? "resolves" : "resolve"}`;
+    parts.push(`${plural(a.listings, "declared listing")} (same shares on another venue): ${how} natively. That is venue matching, not a cross-asset link.`);
+  }
   parts.push(a.notFound ? `${plural(a.notFound, "row")} not found in OpenFIGI: a coverage gap of ${(100 - a.coverage).toFixed(0)}%.` : "Every row was found in OpenFIGI.");
   if (a.multiple) parts.push(`${plural(a.multiple, "row")} matched more than one instrument: check them.`);
   if (a.pending) parts.push(`${plural(a.pending, "row")} still to run.`);
@@ -220,20 +234,15 @@ export interface VendorShare {
 export function vendorShare(a: Analysis): VendorShare | null {
   if (!a.hasResults) return null;
   const orphans = a.rows.filter((r) => (r.status === "not-found" || r.status === "error") && !r.declared).length;
-  // Only cross-asset links carry paid value. A "Listing of" row is the same shares on another venue:
-  // venue matching, which OpenFIGI already gives free (counted under venue-linked), so it is left out.
-  const cross = a.rows.filter((r) => r.declared && (r.link === "native" || r.link === "needs-mapping" || r.link === "unmapped") && r.check.relationship !== VENUE_LINK);
-  const listings = a.rows.filter((r) => r.declared && r.check.relationship === VENUE_LINK && r.link !== "pending" && r.link !== "none").length;
-  const open = cross.filter((r) => r.link !== "native").length;
+  // Only cross-asset links carry paid value; listings are venue matching, already free (a.declared excludes them).
+  const open = a.declared - a.native;
   const need = open + orphans;
-  const of = cross.length + orphans;
-  const lst = listings ? `; ${listings} listing link${listings === 1 ? "" : "s"} left out as venue matching` : "";
+  const of = a.declared + orphans;
+  const lst = a.listings ? `; ${a.listings} listing link${a.listings === 1 ? "" : "s"} left out as venue matching` : "";
   if (of === 0) return { share: 0, need: 0, of: 0, basis: `No declared cross-asset links and every row found: free OpenFIGI covers the sheet${lst}.` };
   return { share: need / of, need, of, basis: `${need} of ${of} links need the vendor (${open} cross-asset link${open === 1 ? "" : "s"} not native${orphans ? `, ${orphans} row${orphans === 1 ? "" : "s"} not found` : ""}${lst}).` };
 }
 
-/** Relationship that is venue matching, not a cross-asset link. */
-export const VENUE_LINK = "Listing of";
 
 /** The thin-or-confirmed sentence used by the verdict bar and the memo. */
 export function gapSentence(a: Analysis | null): string {

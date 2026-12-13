@@ -125,3 +125,25 @@ test("futures tickers with a space are not split into ticker + exchange", () => 
   const j = checkRow(blankRow({ id_type: "TICKER", id_value: "Z H7", market_sector: "Index", asset_class: "Future" })).job;
   assert.deepEqual([j.idValue, j.exchCode, j.marketSecDes], ["Z H7", undefined, "Index"]);
 });
+
+test("listings are venue matching: counted apart from cross-asset links", () => {
+  const rows = [
+    blankRow({ id_type: "ID_ISIN", id_value: "GB0005405286", exch_code: "LN" }),
+    blankRow({ id_type: "TICKER", id_value: "5", exch_code: "HK", underlying_id_type: "ID_ISIN", underlying_id_value: "GB0005405286", relationship: "Listing of" }),
+    blankRow({ id_type: "ID_ISIN", id_value: "US8923313071", asset_class: "ADR", underlying_id_value: "JP3633400001", relationship: "ADR of" }),
+    blankRow({ id_type: "ID_ISIN", id_value: "JP3633400001", exch_code: "JT" }),
+  ];
+  const k = (r) => jobKey(checkRow(r).job);
+  const res = {
+    [k(rows[0])]: ok(k(rows[0]), "F1", "SC_HSBC", "C1", "LN", ["LN"]),
+    [k(rows[1])]: ok(k(rows[1]), "F2", "SC_HSBC", "C2", "HK", ["HK"]),
+    [k(rows[2])]: ok(k(rows[2]), "F3", "SC_ADR", "C3", "US", ["US", "UN"]),
+    [k(rows[3])]: ok(k(rows[3]), "F4", "SC_TOY", "C4", "JT", ["JT", "JP"]),
+  };
+  const a = analyse(rows, res);
+  assert.deepEqual([a.declared, a.native, a.listings, a.listingsNative], [1, 0, 1, 1]);
+  assert.match(a.conclusion, /1 of 1 declared cross-asset links need mapping: none resolves natively/);
+  assert.match(a.conclusion, /1 declared listing \(same shares on another venue\): resolves natively\. That is venue matching/);
+  const v = vendorShare(a);
+  assert.deepEqual([v.need, v.of, v.share], [1, 1, 1]);
+});
