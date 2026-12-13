@@ -100,10 +100,10 @@ function Pri({ p }: { p: string }) {
 
 export function MemoTab() {
   const s = useStore();
-  const { verdict: v, lines, fee, fund, sponsors, levers: l, three, gap, run, preset, vendor, inputs } = s;
+  const { verdict: v, lines, fee, fund, sponsors, levers: l, three, gap, run, preset, vendor, inputs, prepay } = s;
   const b = useMemo(
-    () => buildBrief({ gap, vendor, inputs, lines, fee, sponsors, levers: l, verdict: v, fund, three }),
-    [gap, vendor, inputs, lines, fee, sponsors, l, v, fund, three],
+    () => buildBrief({ gap, vendor, inputs, lines, fee, sponsors, levers: l, verdict: v, fund, three, prepay }),
+    [gap, vendor, inputs, lines, fee, sponsors, l, v, fund, three, prepay],
   );
   const z = ZONE_META[v.zone];
   const zc = ZONE_COLOR[v.zone];
@@ -151,7 +151,7 @@ export function MemoTab() {
               <LogoMark size={18} />
               <span className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-muted">Gauge · decision brief · market-data purchase</span>
             </div>
-            <h1 className="mt-2 max-w-[560px] text-[20px] font-semibold leading-tight tracking-tight text-[var(--primary)]">{b.headline}</h1>
+            <h1 className="mt-2 max-w-[560px] text-[18px] font-semibold leading-tight tracking-tight text-[var(--primary)]">{b.headline}</h1>
             <div className="num mt-1 text-[9.5px] text-muted">
               Prepared {today} · {dataNote} · value on {preset} numbers · prototype by Atrikumar Dadhaniya
             </div>
@@ -167,17 +167,18 @@ export function MemoTab() {
           {b.ask}
         </div>
 
-        <div className="keep mt-3 grid grid-cols-5 gap-2">
+        <div className="keep mt-3 grid grid-cols-6 gap-2">
           <Stat k="Walk-away value" v={fmtM(lines.walkAway)} sub="per year, most we'd pay" />
           <Stat k="Quoted fee" v={fmtM(fee)} sub="per year, year 1" />
           <Stat k="True 3-yr cost" v={fmtM(v.baseline)} sub="avg / yr, no terms" color={v.baseline > v.ceiling ? "var(--red)" : undefined} />
           <Stat k="With current terms" v={fmtM(v.effective)} sub={`${v.leversOn} of 5 terms on`} color={zc} />
+          <Stat k="Prepay ≤" v={fmtM(prepay.max)} sub={prepay.max > 0 ? (prepay.credited ? "credited to year 1" : "not credited") : "no central prepay"} />
           <Stat k="Links native" v={gap.declared ? `${gap.native} / ${gap.declared}` : "—"} sub={gap.hasResults ? `${gap.pctVenue.toFixed(0)}% venue-linked free` : "not run"} />
         </div>
 
         {/* ---------- Executive summary ---------- */}
         <H2 n="00" title="Executive summary" />
-        <ol className="keep list-decimal space-y-1 pl-4 text-[11px] text-fg">
+        <ol className="keep list-decimal space-y-0.5 pl-4 text-[11px] text-fg">
           {b.summary.map((p, i) => (
             <li key={i}>{p}</li>
           ))}
@@ -185,7 +186,7 @@ export function MemoTab() {
 
         {/* ---------- Insights ---------- */}
         <H2 n="01" title="What the data tells us" lede="Each finding comes from the live Gap check or the model; each 'so what' is the consequence for the deal." />
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           {b.insights.map((x, i) => (
             <div key={i} className="keep rounded-md border border-line border-l-[3px] px-3 py-2" style={{ borderLeftColor: TONE_COLOR[x.tone] }}>
               <div className="text-[11px] font-semibold text-fg">{x.title}</div>
@@ -334,8 +335,29 @@ export function MemoTab() {
           {leversOnNames.length > 0 && ` Currently modelled: ${leversOnNames.join(", ")}.`}
         </p>
 
+        {/* ---------- Prepaid evaluation ---------- */}
+        <H2 n="05" title="Prepaid evaluation and test plan" lede={`How much to risk up front, who pays for it, and the thresholds the data must clear. Chance of passing: ${Math.round(prepay.p * 100)}% [A].`} />
+        <div className="keep rounded-md border-l-4 bg-surface-2 px-3 py-2 text-[11px] font-medium" style={{ borderColor: prepay.max > 0 ? "var(--buy)" : "var(--amber)" }}>
+          <b>Recommendation: </b>
+          {b.prepayRec}
+        </div>
+        <div className="keep mt-2.5 grid grid-cols-5 gap-2">
+          <Stat k="3-yr surplus" v={fmtM(prepay.surplus)} sub={`(${fmtM(lines.walkAway)} − ${fmtM(v.effective)}) × 3`} color={prepay.surplus > 0 ? "var(--buy)" : "var(--red)"} />
+          <Stat k="Max fee, credited" v={fmtM(Math.max(0, prepay.withCredit))} sub="p·S ÷ (1−p) − staff" color={prepay.credited ? "var(--primary)" : undefined} />
+          <Stat k="Max fee, not credited" v={fmtM(Math.max(0, prepay.withoutCredit))} sub="p·S − (1−p)·staff" color={!prepay.credited ? "var(--primary)" : undefined} />
+          <Stat k="Fee split" v={`${fmtK(prepay.firmPays)} / ${fmtK(prepay.aboveMax)}`} sub={`firm / sponsors of ${fmtK(prepay.evalFee)}`} />
+          <Stat k="Worst case" v={fmtM(prepay.worstCase)} sub={`fee + ≤ ${fmtM(prepay.staff.full)} staff (${fmtM(prepay.worstCaseKilled)} at day 30)`} color="var(--red)" />
+        </div>
+        <div className="mt-2.5">
+          <Table
+            widths={["9%", "37%", "30%", "24%"]}
+            head={["When", "Check", "Pass threshold [A]", "If it fails"]}
+            rows={b.testPlan.map((t) => [<b key="w" className="whitespace-nowrap font-semibold">{t.when}</b>, t.check, <span key="p" className="font-medium text-fg">{t.pass}</span>, <span key="f" className="text-fg-2">{t.ifFail}</span>])}
+          />
+        </div>
+
         {/* ---------- Funding ---------- */}
-        <H2 n="05" title="Funding plan" lede="Who pays for which dollar of the 3-year average cost, after the terms modelled." />
+        <H2 newPage n="06" title="Funding plan" lede="Who pays for which dollar of the 3-year average cost, after the terms modelled." />
         <div className="keep grid grid-cols-[1fr_1.3fr] gap-5">
           <div>
             <Bar label="Central budget" value={fund.firm} max={Math.max(fund.cost, 1)} color="var(--primary)" note="≤ walk-away" />
@@ -347,6 +369,11 @@ export function MemoTab() {
                 : fund.unowned > 0
                   ? `${fmtM(fund.unowned)}/yr has no owner. Close it with terms or another sponsor; don't sign with unowned dollars.`
                   : "Every dollar above walk-away has a named owner."}
+            </p>
+            <p className="mt-1 text-[10.5px] text-fg-2">
+              <b className="text-fg">Evaluation fee ({fmtK(prepay.evalFee)} up front): </b>
+              firm {fmtK(prepay.firmPays)} (≤ max prepaid fee){prepay.aboveMax > 0 ? `, sponsors ${fmtK(prepay.aboveMax - prepay.unowned)}` : ""}
+              {prepay.unowned > 0 ? `, ${fmtK(prepay.unowned)} unowned` : ""}.
             </p>
           </div>
           {sponsors.filter((x) => x.included).length > 0 ? (
@@ -366,7 +393,7 @@ export function MemoTab() {
         </div>
 
         {/* ---------- Actions ---------- */}
-        <H2 n="06" title="Action plan" lede="What to do, who owns it, when, and how we'll know it's done." />
+        <H2 n="07" title="Action plan" lede="What to do, who owns it, when, and how we'll know it's done." />
         <Table
           widths={["11%", "45%", "17%", "11%", "16%"]}
           head={["Priority", "Action", "Owner", "When", "Done when"]}
@@ -374,7 +401,7 @@ export function MemoTab() {
         />
 
         {/* ---------- Blueprint ---------- */}
-        <H2 newPage n="07" title="Blueprint: staged path to a decision" lede="Spend nothing until the vendor proves the gap; each stage has a gate to pass and signals to stop." />
+        <H2 newPage n="08" title="Blueprint: staged path to a decision" lede="Spend nothing until the vendor proves the gap; each stage has a gate to pass and signals to stop." />
         <div className="grid grid-cols-3 gap-2.5">
           {b.stages.map((st, i) => (
             <div key={i} className="keep flex flex-col rounded-md border border-line">
@@ -419,12 +446,12 @@ export function MemoTab() {
         </div>
 
         {/* ---------- Risks ---------- */}
-        <H2 n="08" title="Risks and what to watch" />
+        <H2 n="09" title="Risks and what to watch" />
         <Table widths={["26%", "40%", "34%"]} head={["Risk", "Signal in the numbers", "Response"]} rows={b.risks.map((r) => [<b key="r" className="font-semibold">{r.risk}</b>, <span key="s" className="text-fg-2">{r.signal}</span>, r.response])} />
 
         {/* ---------- Appendix ---------- */}
         <H2 newPage n="A" title="Appendix: assumptions and sources" lede="[S] sourced · [D] derived from sourced data · [A] assumption, editable in the app. Replace [A] values with firm numbers before day 90." />
-        <div className="grid grid-cols-2 gap-5">
+        <div className="appendix grid grid-cols-2 gap-5">
           <div className="keep">
             <AssumptionsLedger compact />
           </div>

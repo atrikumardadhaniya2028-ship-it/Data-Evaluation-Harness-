@@ -5,7 +5,8 @@ import { blankRow, checkRow } from "../src/lib/basket.ts";
 import { jobKey } from "../src/lib/figi-types.ts";
 import { analyse, vendorShare } from "../src/lib/linkage.ts";
 import { buildBrief } from "../src/lib/brief.ts";
-import { PRESETS, DEFAULT_SPONSORS, DEFAULT_LEVERS, allLeversOn, valueLines, verdict } from "../src/lib/model.ts";
+import { prepaid } from "../src/lib/prepaid.ts";
+import { PRESETS, DEFAULT_SPONSORS, DEFAULT_LEVERS, allLeversOn, noLevers, valueLines, verdict } from "../src/lib/model.ts";
 
 const ok = (key, sc, comp) => ({ key, status: "ok", match: "single", source: "live", listings: 2, venues: ["US", "UN"], linkedVenues: ["US", "UN"], primary: { figi: key, exchCode: "US", shareClassFIGI: sc, compositeFIGI: comp, securityType: "Common Stock", securityType2: "Common Stock", marketSector: "Equity" }, shareClassFIGIs: [sc], compositeFIGIs: [comp] });
 
@@ -26,7 +27,8 @@ function state(nLinks, nativeLinks, fee = 600_000, levers = DEFAULT_LEVERS) {
   const inputs = PRESETS.cautious;
   const lines = valueLines(inputs, vendor?.share ?? 1);
   const { verdict: v, fund, three } = verdict(lines.walkAway, fee, DEFAULT_SPONSORS, levers);
-  return buildBrief({ gap, vendor, inputs, lines, fee, sponsors: DEFAULT_SPONSORS, levers, verdict: v, fund, three });
+  const prepay = prepaid({ p: 0.5, walkAway: lines.walkAway, negotiatedCost: v.effective, inputs, credited: levers.creditOn, evalFee: levers.evalFee, sponsors: DEFAULT_SPONSORS });
+  return buildBrief({ gap, vendor, inputs, lines, fee, sponsors: DEFAULT_SPONSORS, levers, verdict: v, fund, three, prepay });
 }
 
 test("brief reads the live gap and ranks levers by saving", () => {
@@ -52,7 +54,7 @@ test("break-even fees sit exactly on the zone boundary", () => {
   const w = valueLines(PRESETS.cautious, 0.9).walkAway;
   const z = (f, l) => verdict(w, f, DEFAULT_SPONSORS, l).verdict.zone;
   const buy = (zn) => zn === "green" || zn === "blue";
-  assert.ok(buy(z(b.breakEven.feeNoLevers, DEFAULT_LEVERS)) && !buy(z(b.breakEven.feeNoLevers + 1000, DEFAULT_LEVERS)));
+  assert.ok(buy(z(b.breakEven.feeNoLevers, noLevers(DEFAULT_LEVERS))) && !buy(z(b.breakEven.feeNoLevers + 1000, noLevers(DEFAULT_LEVERS))));
   const all = allLeversOn(DEFAULT_LEVERS);
   assert.ok(buy(z(b.breakEven.feeAllLevers, all)) && !buy(z(b.breakEven.feeAllLevers + 1000, all)));
   assert.ok(b.breakEven.feeAllLevers > b.breakEven.feeNoLevers);
@@ -91,4 +93,18 @@ test("blueprint and risks follow the data, not a template", () => {
   const cheap = state(10, 1, 300_000);
   assert.notEqual(cheap.headline, amber.headline);
   assert.equal(cheap.zone === "amber", false);
+});
+
+test("memo carries the prepaid decision and the test thresholds", () => {
+  const amber = state(10, 1);
+  assert.equal(amber.testPlan.length, 4);
+  assert.match(amber.testPlan[0].pass, /≤ 0\.5% field mismatches; ≥ 99% of the 500 links correct/);
+  assert.match(amber.testPlan[1].check, /20 past dates/);
+  assert.match(amber.testPlan[1].pass, /no look-ahead; delisted names included/);
+  assert.ok(amber.summary.includes(amber.prepayRec));
+  // Cheap quote → real surplus → a positive prepay cap in the recommendation.
+  const cheap = state(10, 1, 200_000);
+  assert.match(cheap.prepayRec, /^Prepay up to ~\$0\.\d\dM \(credited\) once Stage 0 confirms a cross-asset gap/);
+  assert.match(cheap.prepayRec, /Worst case: fee \+ ≤ \$0\.06M staff time/);
+  assert.match(state(5, 5).prepayRec, /^Don't prepay/);
 });

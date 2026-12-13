@@ -339,6 +339,13 @@ input[type="number"] {
     break-before: page;
     margin-top: 0 !important;
   }
+  .memo .appendix table {
+    font-size: 8px;
+    line-height: 1.25;
+  }
+  .memo .appendix .keep {
+    break-inside: auto;
+  }
   [data-sonner-toaster] {
     display: none !important;
   }

@@ -31,4 +31,6 @@ export const FIXED_ASSUMPTIONS: AssumptionRow[] = [
   { item: "AI charge range", value: "$30K–$1M", tag: "S", basis: "The TRADE, 14 Oct 2026" },
   { item: "Contract term", value: "Up to 3 years", tag: "A", basis: "Case response, page 3" },
   { item: "Steering group decides at day 90", value: "Yes", tag: "A", basis: "Case response, page 2" },
+  { item: "Day-30 data test", value: "≤ 0.5% mismatches; ≥ 99% of 500 links", tag: "A", basis: "Reviewer threshold: field-level match and a 500-link sample" },
+  { item: "Day-45 point-in-time test", value: "20 dates; ≥ 99%", tag: "A", basis: "Splits, ticker changes, rolls, mergers; no look-ahead; delisted names included" },
 ];

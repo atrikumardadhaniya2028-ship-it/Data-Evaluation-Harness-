@@ -8,7 +8,7 @@ import { useStore } from "@/lib/store";
 import { Tag } from "./ui";
 
 export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
-  const { inputs, fee, levers, vendor } = useStore();
+  const { inputs, fee, levers, vendor, prepay } = useStore();
   const rows = [
     {
       item: "Share of links the vendor must supply",
@@ -21,6 +21,10 @@ export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
     { item: "Prepaid evaluation fee", value: fmtUSD(levers.evalFee), tag: "A" as const, basis: "Your assumption; set your own." },
     { item: "AI charge if not in today's fee", value: `${fmtUSD(levers.aiCharge)}/yr, yrs 2–3`, tag: "A" as const, basis: "Chosen inside the sourced $30K–$1M range." },
     { item: "Cost to re-buy history on exit", value: fmtUSD(levers.exitCost), tag: "A" as const, basis: "Your assumption; purge-on-exit flagged by the FCA (2024)." },
+    { item: "Chance the paid test passes", value: `${Math.round(prepay.p * 100)}%`, tag: "A" as const, basis: "Your assumption; default 50%. Sets the max prepaid fee." },
+    { item: "Staff time if the test runs", value: fmtUSD(prepay.staff.full), tag: "D" as const, basis: "0.25 eng-yr integration × loaded engineer cost + 2 researchers × 20 days × researcher day rate." },
+    { item: "Staff time if killed at day 30", value: fmtUSD(prepay.staff.killed), tag: "D" as const, basis: "Integration already spent; research not started." },
+    { item: "Max prepaid fee", value: `${fmtUSD(prepay.max)}${prepay.credited ? " (credited)" : ""}`, tag: "D" as const, basis: "Credited: p × S ÷ (1 − p) − staff. Not credited: p × S − (1 − p) × staff. S = (walk-away − negotiated 3-yr cost) × 3." },
     ...FIXED_ASSUMPTIONS,
   ];
   return (

@@ -160,7 +160,7 @@ export interface Levers {
 export const DEFAULT_LEVERS: Levers = {
   scopeOn: false,
   scopeCut: 20,
-  creditOn: false,
+  creditOn: true, // [A] reviewer: fee credited to year 1 by default; drives the max prepaid fee
   capOn: false,
   cap: 3,
   aiOn: false,

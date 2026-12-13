@@ -7,6 +7,7 @@ import { tooltipStyle, useChartTokens } from "./chart-setup";
 import { PRESETS, VALUE_INPUTS, fmtK, fmtM, fmtUSD, tornado, valueLines, type InputDef, type PresetName, type ValueInputs } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { NextStep, ScreenHeader } from "./screen";
+import { PrepaidCard } from "./PrepaidCard";
 import { Card, CardHead, Delta, Kpi, Segmented, Slider, Tag } from "./ui";
 
 const GROUPS: { id: string; title: string; keys: (keyof ValueInputs)[]; line: (l: ReturnType<typeof valueLines>) => number }[] = [
@@ -126,6 +127,8 @@ export function ValueTab() {
           </div>
         </div>
       </Card>
+
+      <PrepaidCard />
 
       <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Inputs */}

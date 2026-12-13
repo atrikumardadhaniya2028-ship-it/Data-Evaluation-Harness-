@@ -4,6 +4,7 @@
 // It computes and explains numbers; it gives no legal or compliance judgement.
 
 import type { Analysis, ResultRow, VendorShare } from "./linkage.ts";
+import { TEST_THRESHOLDS, type Prepaid } from "./prepaid.ts";
 import {
   MARKET_RENEWAL,
   ZONE_META,
@@ -38,6 +39,7 @@ export interface BriefInput {
   verdict: Verdict;
   fund: FundingResult;
   three: ThreeYear;
+  prepay: Prepaid;
 }
 
 export type Tone = "good" | "warn" | "bad" | "neutral";
@@ -84,6 +86,13 @@ export interface Stage {
   stop: string[];
 }
 
+export interface TestStep {
+  when: string;
+  check: string;
+  pass: string;
+  ifFail: string;
+}
+
 export interface Risk {
   risk: string;
   signal: string;
@@ -116,6 +125,8 @@ export interface Brief {
   stages: Stage[];
   risks: Risk[];
   fullBuild: number;
+  prepayRec: string; // the prepaid-fee recommendation
+  testPlan: TestStep[];
 }
 
 const BUY: Zone[] = ["green", "blue"];
@@ -159,7 +170,7 @@ function linkTypes(a: Analysis): LinkTypeRow[] {
 }
 
 export function buildBrief(s: BriefInput): Brief {
-  const { gap: a, vendor, inputs, lines, fee, sponsors, levers: l, verdict: v, fund } = s;
+  const { gap: a, vendor, inputs, lines, fee, sponsors, levers: l, verdict: v, fund, prepay: pp } = s;
   const share = vendor?.share ?? 1;
   const ready = a.hasResults;
   const fullBuild = valueLines(inputs).walkAway;
@@ -214,10 +225,47 @@ export function buildBrief(s: BriefInput): Brief {
         : zone === "amber"
           ? `Reshape before buying. As quoted it costs ${fmtM(v.effective)}/yr against a ${fmtM(v.ceiling)} ceiling; with the levers it reaches ${allLabel}.`
           : `Walk. Even with every lever, ${fmtM(v.allLevers)}/yr stays above the ${fmtM(v.ceiling)} ceiling (walk-away + sponsor pledges); ${proof.length + missingUnderlyings.length || (ready && a.notFound) ? "build the missing links in-house on top of OpenFIGI" : "free OpenFIGI already covers this sheet"}.`;
+  // ---- prepaid fee + test plan ----
+  const T = TEST_THRESHOLDS;
+  const credTxt = pp.credited ? "credited" : "not credited";
+  const sponsorPart = pp.aboveMax > 0 ? (fund.sponsorsIn ? `; sponsors fund the ${fmtK(pp.aboveMax)} above it` : `; the ${fmtK(pp.aboveMax)} above it has no sponsor yet`) : "";
+  const prepayRec =
+    zone === "red"
+      ? `Don't prepay: the deal walks even with every term. A test would risk the ${fmtK(pp.evalFee)} fee + ≤ ${fmtM(pp.staff.full)} staff time for nothing.`
+      : pp.max > 0
+        ? `Prepay up to ~${fmtM(pp.max)} (${credTxt}) once Stage 0 confirms a cross-asset gap${pp.aboveMax > 0 ? sponsorPart : `; the vendor's ${fmtK(pp.evalFee)} ask is within it`}. Worst case: fee + ≤ ${fmtM(pp.staff.full)} staff time.`
+        : `Don't prepay from the central budget at current terms: the negotiated 3-year cost (${fmtM(v.effective)}/yr) is above walk-away (${fmtM(walk)}/yr), so there is no surplus to risk. Sponsors fund the full ${fmtK(pp.evalFee)} fee once Stage 0 confirms a cross-asset gap. Worst case: fee + ≤ ${fmtM(pp.staff.full)} staff time.`;
+  const testPlan: TestStep[] = [
+    {
+      when: "Day 30",
+      check: `Field-level match against our data, and a ${T.day30.sample}-link sample from the proof list${ready && proof.length + missingUnderlyings.length ? ` (all ${proof.length + missingUnderlyings.length} open links included)` : ""}.`,
+      pass: `≤ ${(T.day30.mismatchMax * 100).toFixed(1)}% field mismatches; ≥ ${(T.day30.correctMin * 100).toFixed(0)}% of the ${T.day30.sample} links correct.`,
+      ifFail: `Stop. Loss so far: the fee + ≈ ${fmtM(pp.staff.killed)} staff time.`,
+    },
+    {
+      when: "Day 45",
+      check: `Point-in-time check on ${T.day45.pastDates} past dates covering ${T.day45.events.join(", ")}.`,
+      pass: `≥ ${(T.day45.correctMin * 100).toFixed(0)}% correct; no look-ahead; delisted names included.`,
+      ifFail: "Stop: history the research can't trust is worth nothing to a backtest.",
+    },
+    {
+      when: "Day 60",
+      check: fund.sponsorsIn ? `${plural(fund.sponsorsIn, "sponsoring desk")} run their use cases on the new links.` : "Research teams run their use cases on the new links.",
+      pass: "Each use case runs end to end on vendor data with no manual fixes.",
+      ifFail: "Drop the failing use case from scope and re-price; its sponsor's pledge falls away.",
+    },
+    {
+      when: "Day 90",
+      check: "Re-run Gauge with measured coverage and the final quote.",
+      pass: `3-year average ≤ ${fmtM(Math.max(0, walk))}/yr (Buy) or ≤ ${fmtM(v.ceiling)}/yr with written pledges (Buy, sponsored).`,
+      ifFail: "Reshape the terms once more, or walk and build in-house.",
+    },
+  ];
+
   const ask =
     zone === "red"
       ? "Decision requested: decline the paid evaluation and approve an in-house build of the missing links."
-      : `Decision requested: approve a free Stage 0 now, and a paid evaluation only on the terms in section 4${minimalSet && minimalSet.length ? ` (at minimum: ${minimalSet.map((x) => x.name).join(", ")})` : ""}.`;
+      : `Decision requested: approve a free Stage 0 now, and a paid evaluation only on the terms in section 04${minimalSet && minimalSet.length ? ` (at minimum: ${minimalSet.map((x) => x.name).join(", ")})` : ""}, with the prepaid fee capped as in section 05.`;
 
   // ---- executive summary ----
   const summary: string[] = [];
@@ -244,6 +292,7 @@ export function buildBrief(s: BriefInput): Brief {
   else summary.push(`No combination of the five terms gets it below ${fmtM(v.ceiling)}/yr. ${feeAllLevers !== null ? `It would only work at a quote of ${fmtM(feeAllLevers)}/yr or less, with every term.` : "No quote makes it work on current value."}`);
   if (ready && proofNeeded && needLinks > 0 && zone !== "red")
     summary.push(`Gate for Stage 0: the vendor must correctly deliver at least ${proofNeeded} of the ${needLinks} links we can't get free; below that, the deal walks even with every term.`);
+  summary.push(prepayRec);
 
   // ---- insights ----
   const insights: Insight[] = [];
@@ -344,7 +393,17 @@ export function buildBrief(s: BriefInput): Brief {
   }
   if (notFound.length || multiple.length) actions.push({ priority: "Now", action: `Fix ${plural(notFound.length + multiple.length, "identifier")} in our sheet (not found or ambiguous) and re-run the Gap check.`, owner: "Research data analyst", when: "Week 1", measure: "0 rows not found, 0 multiple matches" });
   actions.push({ priority: "Next", action: `Replace the default quote and the top assumptions (${drivers.slice(0, 2).map((d) => d.label.toLowerCase()).join(", ")}) with firm numbers.`, owner: "Research lead + finance partner", when: "Week 2", measure: "No default inputs left in the ledger" });
-  if (zone !== "red") actions.push({ priority: "Day 90", action: "Re-run Gauge with the vendor's mapping results and final quote; decide by the day-90 rule (section 07).", owner: "Steering group", when: "Day 90", measure: "Buy, Buy sponsored, reshape or walk, on the numbers" });
+  if (zone !== "red")
+    actions.push({
+      priority: "Before signing",
+      action: pp.max > 0 ? `Cap the prepaid evaluation fee: firm pays ≤ ${fmtM(pp.max)}${pp.credited ? " and it must be credited to year 1" : ""}${pp.aboveMax > 0 ? `; sponsors fund the ${fmtK(pp.aboveMax)} above` : ""}.` : `No central prepay at current terms: sponsors fund the ${fmtK(pp.evalFee)} evaluation fee${pp.credited ? ", credited to year 1" : ""}.`,
+      owner: "Finance partner + sponsoring desk heads",
+      when: "Before Stage 1 signature",
+      measure: `Fee split agreed in writing; worst case ≤ fee + ${fmtM(pp.staff.full)}`,
+    });
+  if (zone !== "red")
+    actions.push({ priority: "Before signing", action: `Write the test thresholds into the evaluation agreement (day 30: ≤ ${(T.day30.mismatchMax * 100).toFixed(1)}% mismatches, ≥ ${(T.day30.correctMin * 100).toFixed(0)}% of ${T.day30.sample} links; day 45: point-in-time on ${T.day45.pastDates} dates).`, owner: "Data engineering lead + procurement", when: "Before Stage 1 signature", measure: "Thresholds and kill dates in the signed terms" });
+  if (zone !== "red") actions.push({ priority: "Day 90", action: "Re-run Gauge with the vendor's mapping results and final quote; decide by the day-90 rule (section 08).", owner: "Steering group", when: "Day 90", measure: "Buy, Buy sponsored, reshape or walk, on the numbers" });
 
   // ---- blueprint: the path depends on the verdict, the gap and the terms already won ----
   const openLinks = proof.length + missingUnderlyings.length;
@@ -422,15 +481,16 @@ export function buildBrief(s: BriefInput): Brief {
     stages.push({
       name: "Stage 1 · Paid evaluation",
       window: "Days 0–90",
-      cost: l.creditOn ? `${fmtK(l.evalFee)} (credited to year 1)` : `${fmtK(l.evalFee)} evaluation fee`,
+      cost: `${fmtK(pp.evalFee)} fee${pp.credited ? " (credited)" : ""}: firm ${fmtK(pp.firmPays)}, sponsors ${fmtK(pp.aboveMax)}`,
       goal: "Test value on live research, on the links we lack.",
       steps: [
-        "Day 30: compare delivered links with our data; log every miss.",
+        `Day 30: ≤ ${(T.day30.mismatchMax * 100).toFixed(1)}% field mismatches and ≥ ${(T.day30.correctMin * 100).toFixed(0)}% of a ${T.day30.sample}-link sample correct.`,
+        `Day 45: point-in-time check on ${T.day45.pastDates} past dates (${T.day45.events.join(", ")}), ≥ ${(T.day45.correctMin * 100).toFixed(0)}%, no look-ahead, delisted names in.`,
         sponsorsIn ? `Day 60: ${sponsors.filter((x) => x.included).map((x) => x.units).join("; ")} run their use cases on the new links.` : "Day 60: research teams run their use cases on the new links.",
         "Day 90: re-run Gauge with measured coverage and the final quote.",
       ],
       exit: [zone === "green" || fund.gap <= 0 ? `3-year average ≤ ${fmtM(Math.max(0, walk))}/yr.` : `3-year average ≤ ${fmtM(Math.max(0, walk))}/yr (Buy) or ≤ ${fmtM(v.ceiling)}/yr with pledges (Buy, sponsored).`],
-      stop: ["Measured coverage lower than Stage 0 showed.", `3-year average above ${fmtM(v.ceiling)}/yr after terms.`],
+      stop: [`Day 30 or day 45 threshold missed (loss: fee + ${fmtM(pp.staff.killed)}–${fmtM(pp.staff.full)} staff time).`, `3-year average above ${fmtM(v.ceiling)}/yr after terms.`],
     });
     stages.push({
       name: "Stage 2 · Contract",
@@ -461,6 +521,7 @@ export function buildBrief(s: BriefInput): Brief {
   if (signing && fund.unowned > 0) risks.push({ risk: "Unfunded gap", signal: `${fmtM(fund.unowned)}/yr with no owner`, response: "Better terms or another sponsor before signing." });
   if (proofNeeded && needLinks && proofNeeded / needLinks >= 0.8) risks.push({ risk: "Thin margin for vendor misses", signal: `Deal needs ${proofNeeded} of ${needLinks} links right`, response: "Test every link in Stage 0, not a sample." });
   if (!signing) risks.push({ risk: "Walking away too early", signal: feeAllLevers !== null ? `Deal works at ≤ ${fmtM(feeAllLevers)}/yr with all terms` : "No quote works on current value", response: "Keep the reopen triggers in Stage 2 live; re-run when the sheet changes." });
+  if (signing) risks.push({ risk: "Paid test fails", signal: `Worst case ${fmtM(pp.worstCase)}: ${fmtK(pp.evalFee)} fee + ≤ ${fmtM(pp.staff.full)} staff; ${fmtM(pp.worstCaseKilled)} if stopped at day 30`, response: pp.max > 0 ? `Firm risks ${fmtK(pp.firmPays)} of the fee${pp.aboveMax > 0 ? `, sponsors ${fmtK(pp.aboveMax)}` : ""}; kill dates at day 30 and 45.` : "Sponsors carry the fee; kill dates at day 30 and 45." });
   if (!ready) risks.push({ risk: "No live gap data", signal: "Gap check not run: value assumes a full build", response: "Run step 1 before relying on this brief." });
 
   return {
@@ -483,5 +544,7 @@ export function buildBrief(s: BriefInput): Brief {
     stages,
     risks,
     fullBuild,
+    prepayRec,
+    testPlan,
   };
 }

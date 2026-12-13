@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_PASS_PROB, prepaid, type Prepaid } from "./prepaid";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
 import { MAX_ROWS, blankRow, checkRow, sampleRows, shorthandRow } from "./basket";
@@ -81,6 +82,10 @@ interface Store {
   three: ThreeYear;
 
   verdict: Verdict;
+
+  passProb: number;
+  setPassProb: (p: number) => void;
+  prepay: Prepaid;
 }
 
 export interface RunState {
@@ -125,6 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [fee, setFee] = useState(DEFAULT_FEE);
   const [sponsors, setSponsors] = useState<Sponsor[]>(DEFAULT_SPONSORS);
   const [levers, setLeverState] = useState<Levers>(DEFAULT_LEVERS);
+  const [passProb, setPassProb] = useState(DEFAULT_PASS_PROB);
 
   // Theme lives on <html class="dark">, set before paint; React just reads and toggles it.
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as Theme);
@@ -310,6 +316,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const lines = valueLines(inputs, vendor?.share ?? 1);
     // One evaluation feeds every screen: funding, zone, gauge and memo all share this 3-year basis.
     const ev = verdict(lines.walkAway, fee, sponsors, levers);
+    // Max prepaid fee: surplus = (walk-away − 3-yr cost with the terms on Negotiate) × 3; the credit lever picks the formula.
+    const prepay = prepaid({ p: passProb, walkAway: lines.walkAway, negotiatedCost: ev.verdict.effective, inputs, credited: levers.creditOn, evalFee: levers.evalFee, sponsors });
     return {
       screen,
       go,
@@ -353,8 +361,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLevers: (l) => setLeverState((s) => ({ ...s, ...l })),
       three: ev.three,
       verdict: ev.verdict,
+      passProb,
+      setPassProb,
+      prepay,
     };
-  }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, rows, loadRows, loadSample, addRow, updateCell, deleteRow, clearRows, addTicker, results, run, runMapping, cancelRun, gap, vendor, preset, inputs, fee, sponsors, levers]);
+  }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, rows, loadRows, loadSample, addRow, updateCell, deleteRow, clearRows, addTicker, results, run, runMapping, cancelRun, gap, vendor, preset, inputs, fee, sponsors, levers, passProb]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -4,7 +4,8 @@ import { ChevronDown, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { Bar } from "react-chartjs-2";
 import { tooltipStyle, useChartTokens } from "./chart-setup";
-import { MARKET_RENEWAL, ZONE_META, dialBands, fmtK, fmtM, fmtUSD, leverImpact, zoneChange, type Levers } from "@/lib/model";
+import { MARKET_RENEWAL, ZONE_META, dialBands, fmtK, fmtM, fmtUSD, leverImpact, threeYear, zoneChange, type Levers } from "@/lib/model";
+import { prepaid } from "@/lib/prepaid";
 import { useStore } from "@/lib/store";
 import { FeeControl } from "./FundingTab";
 import { NextStep, ScreenHeader } from "./screen";
@@ -47,6 +48,18 @@ function Param({ label, value, children }: { label: ReactNode; value: string; ch
       </div>
       {children}
     </div>
+  );
+}
+
+/** The credit lever also sets the max prepaid fee (see Value). */
+function PrepayImpact() {
+  const { levers: l, fee, lines, inputs, sponsors, passProb, prepay, go } = useStore();
+  const flipped = prepaid({ p: passProb, walkAway: lines.walkAway, negotiatedCost: threeYear(fee, { ...l, creditOn: !l.creditOn }).effective, inputs, credited: !l.creditOn, evalFee: l.evalFee, sponsors });
+  return (
+    <button type="button" onClick={() => go("value")} className="mt-2 block w-full rounded-md bg-surface-2 px-2.5 py-1.5 text-left text-[11.5px] text-fg-2 hover:bg-surface-3">
+      Max prepaid fee <b className="num text-fg">{fmtM(prepay.max)}</b> now · <span className="num">{fmtM(flipped.max)}</span> if {l.creditOn ? "not credited (the fee also returns to the 3-year cost)" : "credited"}. Firm funds up to it; sponsors fund the rest of{" "}
+      <span className="num">{fmtK(l.evalFee)}</span>.
+    </button>
   );
 }
 
@@ -98,6 +111,7 @@ export function NegotiateTab() {
             <Param label={<span className="flex items-center gap-1">Prepaid evaluation fee <Tag kind="A" note="Your assumption; set your own." /></span>} value={fmtK(l.evalFee)}>
               <Slider value={l.evalFee} min={0} max={500_000} step={10_000} onChange={(x) => setLevers({ evalFee: x })} label="Prepaid evaluation fee" />
             </Param>
+            <PrepayImpact />
           </LeverCard>
           <LeverCard
             k="capOn"

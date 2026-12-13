@@ -40,7 +40,7 @@ function Fig({ k, v }: { k: string; v: number }) {
 
 /** Always-visible hero: the deal's state right now, from every screen. */
 export function VerdictStrip() {
-  const { verdict: v, fee, gap, go, screen } = useStore();
+  const { verdict: v, fee, gap, go, screen, prepay } = useStore();
   const z = ZONE_META[v.zone];
   const tone = ZONE_TONE[v.zone];
   const call = oneLineCall(v, gap);
@@ -54,6 +54,14 @@ export function VerdictStrip() {
           {z.label}
         </span>
         {change && <ZoneChange text={change} className="hidden lg:inline-flex" />}
+        <button
+          type="button"
+          onClick={() => go("value")}
+          title={prepay.max > 0 ? `Max prepaid fee for the evaluation${prepay.credited ? " (credited to year 1)" : ""}; sponsors fund above it` : "No surplus at current terms: don't prepay; sponsors fund the evaluation fee"}
+          className="num hidden shrink-0 items-center whitespace-nowrap rounded-md border border-line-strong px-2 py-0.5 text-[11px] font-medium text-fg-2 hover:bg-surface-2 sm:inline-flex"
+        >
+          Prepay ≤ {fmtM(prepay.max)}
+        </button>
         <div className="hidden items-center gap-5 md:flex">
           <Fig k="Walk-away" v={v.walkAway} />
           <Fig k="Quoted fee" v={fee} />

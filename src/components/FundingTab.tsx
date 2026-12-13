@@ -86,7 +86,7 @@ function FeeBar() {
 }
 
 export function FundingTab() {
-  const { sponsors, setSponsors, fund, lines, verdict: v } = useStore();
+  const { sponsors, setSponsors, fund, lines, verdict: v, prepay, go } = useStore();
   const upd = (id: string, p: Partial<Sponsor>) => setSponsors(sponsors.map((s) => (s.id === id ? { ...s, ...p } : s)));
   const rowOf = (id: string) => fund.rows.find((r) => r.id === id);
   const unowned = fund.unowned;
@@ -239,6 +239,34 @@ export function FundingTab() {
           ))}
         </div>
       </details>
+
+      <Card className="mt-4">
+        <CardHead
+          title={`Who pays for the evaluation fee · ${fmtK(prepay.evalFee)} up front`}
+          hint="The firm funds the prepaid fee up to the max prepaid fee from Value; sponsors fund anything above it, in proportion to their pledges."
+          right={<Tag kind="D" note="Derived from the max prepaid fee (Value) and the sponsor pledges on this screen." />}
+        />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-faint">Firm (≤ max prepaid fee)</div>
+            <div className="num text-[18px] font-semibold text-fg">{fmtK(prepay.firmPays)}</div>
+            <button type="button" onClick={() => go("value")} className="text-[11px] text-primary-text hover:underline">
+              Max {fmtM(prepay.max)}
+              {prepay.credited ? " (credited)" : ""} →
+            </button>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-faint">Sponsors (above it)</div>
+            <div className="num text-[18px] font-semibold text-fg">{fmtK(prepay.aboveMax - prepay.unowned)}</div>
+            <div className="text-[11px] text-muted">{prepay.sponsorRows.filter((r) => r.pay > 0).map((r) => `${r.units.split(",")[0]} ${fmtK(r.pay)}`).join(" · ") || "none needed"}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-faint">Unowned</div>
+            <div className={`num text-[18px] font-semibold ${prepay.unowned > 0 ? "text-red" : "text-muted"}`}>{fmtK(prepay.unowned)}</div>
+            <div className="text-[11px] text-muted">Worst case if the test fails: fee + ≤ {fmtM(prepay.staff.full)} staff time</div>
+          </div>
+        </div>
+      </Card>
 
       <NextStep from="funding" />
     </div>
