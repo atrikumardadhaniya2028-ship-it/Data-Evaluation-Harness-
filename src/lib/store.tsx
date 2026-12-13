@@ -2,9 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "sonner";
-import { DEFAULT_BASKET, parseUserIdentifier } from "./basket";
-import type { BasketItem, FigiResponse } from "./figi-types";
-import { analyse, type GapSummary } from "./linkage";
+import { MAX_ROWS, blankRow, checkRow, sampleRows, shorthandRow } from "./basket";
+import { resultStore, sheetStore, type ResultMap } from "./basket-store";
+import { jobKey, type FigiResponse, type FigiResult, type MappingJob, type SheetCol, type SheetRow } from "./figi-types";
+import { analyse, type Analysis } from "./linkage";
 import {
   DEFAULT_LEVERS,
   DEFAULT_SPONSORS,
@@ -22,7 +23,7 @@ import {
   type Verdict,
 } from "./model";
 
-export const DEFAULT_FEE = 600_000; // [A] illustrative quoted annual fee
+export const DEFAULT_FEE = 600_000; // [A] default quoted annual fee (editable)
 
 export const SCREENS = [
   { id: "gap", n: 1, label: "Gap check", question: "Is there a gap worth paying for?" },
@@ -45,14 +46,21 @@ interface Store {
   theme: Theme;
   toggleTheme: () => void;
 
-  basket: BasketItem[];
+  rows: SheetRow[];
+  loadRows: (rows: SheetRow[], mode: "replace" | "append") => number;
+  loadSample: () => void;
+  addRow: (patch?: Partial<SheetRow>) => string;
+  updateCell: (id: string, col: SheetCol, value: string) => void;
+  deleteRow: (id: string) => void;
+  clearRows: () => void;
+  /** Command-palette shorthand: "AAPL US", an ISIN, "ESH7 Index"… adds a row and runs it. */
   addTicker: (raw: string) => Promise<boolean>;
-  removeTicker: (id: string) => void;
-  figi: FigiResponse | null;
-  figiLoading: boolean;
-  figiError: string | null;
-  runFigi: (basket?: BasketItem[]) => Promise<void>;
-  gap: GapSummary;
+  results: ResultMap;
+  run: RunState;
+  /** Map every valid row not yet mapped (or all, with fresh = true) in rate-limited batches. */
+  runMapping: (fresh?: boolean) => Promise<void>;
+  cancelRun: () => void;
+  gap: Analysis;
 
   preset: PresetName | "custom";
   applyPreset: (p: PresetName) => void;
@@ -73,6 +81,25 @@ interface Store {
   verdict: Verdict;
 }
 
+export interface RunState {
+  running: boolean;
+  done: number;
+  total: number;
+  /** Waiting out an OpenFIGI rate limit until this time (ms epoch). */
+  waitUntil: number | null;
+  batches: number;
+  retries: number;
+  keyUsed: boolean | null;
+  source: FigiResponse["source"] | null;
+  snapshotDate?: string;
+  elapsedMs: number;
+  error: string | null;
+}
+const IDLE: RunState = { running: false, done: 0, total: 0, waitUntil: null, batches: 0, retries: 0, keyUsed: null, source: null, elapsedMs: 0, error: null };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MAX_JOB_ATTEMPTS = 6;
+
 const Ctx = createContext<Store | null>(null);
 
 const readTheme = (): Theme => (document.documentElement.classList.contains("dark") ? "dark" : "light");
@@ -87,19 +114,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
-  const [basket, setBasket] = useState<BasketItem[]>(DEFAULT_BASKET);
-  const [figi, setFigi] = useState<FigiResponse | null>(null);
-  const [figiLoading, setLoading] = useState(false);
-  const [figiError, setError] = useState<string | null>(null);
+  const rows = useSyncExternalStore(sheetStore.subscribe, sheetStore.get, sheetStore.getServer);
+  const results = useSyncExternalStore(resultStore.subscribe, resultStore.get, resultStore.getServer);
+  const [run, setRun] = useState<RunState>(IDLE);
+  const cancelled = useRef(false);
   const [preset, setPreset] = useState<PresetName | "custom">("cautious");
   const [inputs, setInputs] = useState<ValueInputs>(PRESETS.cautious);
   const [fee, setFee] = useState(DEFAULT_FEE);
   const [sponsors, setSponsors] = useState<Sponsor[]>(DEFAULT_SPONSORS);
   const [levers, setLeverState] = useState<Levers>(DEFAULT_LEVERS);
-  const basketRef = useRef(basket);
-  useEffect(() => {
-    basketRef.current = basket;
-  }, [basket]);
 
   // Theme lives on <html class="dark">, set before paint; React just reads and toggles it.
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as Theme);
@@ -127,58 +150,159 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("hashchange", read);
   }, []);
 
-  const runFigi = useCallback(async (b?: BasketItem[]) => {
-    const list = b ?? basketRef.current;
-    setLoading(true);
-    setError(null);
-    const id = toast.loading(`Mapping ${list.length} instruments via OpenFIGI…`);
+  const runMapping = useCallback(async (fresh = false) => {
+    if (run.running) return;
+    const sheet = sheetStore.get();
+    if (sheet.length === 0) {
+      toast("Add instruments first", { description: "Upload a sheet, load the starter basket or add a row." });
+      return;
+    }
+    // Unique jobs: every valid row and every declared underlying.
+    const jobs = new Map<string, MappingJob>();
+    for (const r of sheet) {
+      const c = checkRow(r);
+      for (const j of [c.job, c.underlying]) if (j && !jobs.has(jobKey(j))) jobs.set(jobKey(j), j);
+    }
+    const have = resultStore.get();
+    const queue = [...jobs.values()].filter((j) => fresh || !have[jobKey(j)] || have[jobKey(j)].retryable || have[jobKey(j)].status === "error");
+    if (fresh) resultStore.set({});
+    if (queue.length === 0) {
+      toast.success(jobs.size ? "Everything is already mapped" : "No valid rows to run", { description: jobs.size ? "Edit a row or use Re-run all." : "Fix the rows marked invalid." });
+      return;
+    }
+
+    cancelled.current = false;
+    const t0 = performance.now();
+    const total = queue.length;
+    let st: RunState = { ...IDLE, running: true, total };
+    const push = (patch: Partial<RunState>) => {
+      st = { ...st, ...patch, elapsedMs: performance.now() - t0 };
+      setRun(st);
+    };
+    push({});
+    const attempts = new Map<string, number>();
+    // Server batches to OpenFIGI (10 jobs/request without a key, 100 with); keep each call short.
+    let chunk = 20;
     try {
-      const res = await fetch("/api/figi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobs: list.map(({ idType, idValue, exchCode, marketSecDes, primaryExch }) => ({ idType, idValue, exchCode, marketSecDes, primaryExch })),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      const r = json as FigiResponse;
-      setFigi(r);
-      const ok = r.results.filter((x) => x.status === "ok").length;
-      if (r.source === "live") {
-        toast.success(`OpenFIGI live · ${ok}/${r.results.length} mapped`, {
-          id,
-          description: `${r.batches} batch${r.batches === 1 ? "" : "es"} · ${r.retries} retr${r.retries === 1 ? "y" : "ies"} · ${(r.elapsedMs / 1000).toFixed(1)}s${r.keyUsed ? " · API key" : ""}`,
+      while (queue.length && !cancelled.current) {
+        const batch = queue.splice(0, chunk);
+        const res = await fetch("/api/figi", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jobs: batch }),
         });
-      } else {
-        toast.warning(`OpenFIGI unavailable: showing snapshot`, { id, description: `Snapshot pulled on ${r.snapshotDate}` });
+        let json: FigiResponse | { error?: string };
+        try {
+          json = await res.json();
+        } catch {
+          json = { error: `HTTP ${res.status}` };
+        }
+        if (!res.ok || !("results" in json)) {
+          if (res.status === 429 || res.status >= 500) {
+            // Our own route was throttled or timed out: back off and try the batch again.
+            queue.unshift(...batch);
+            const wait = 5_000 * Math.min(4, 1 + st.retries);
+            push({ retries: st.retries + 1, waitUntil: Date.now() + wait });
+            await sleep(wait);
+            push({ waitUntil: null });
+            continue;
+          }
+          throw new Error(("error" in json && json.error) || `HTTP ${res.status}`);
+        }
+        const r = json as FigiResponse;
+        if (r.keyUsed) chunk = 100;
+        const next: ResultMap = { ...resultStore.get() };
+        const retry: MappingJob[] = [];
+        r.results.forEach((x: FigiResult, i) => {
+          const job = batch[i];
+          if (x.retryable) {
+            const n = (attempts.get(x.key) ?? 0) + 1;
+            attempts.set(x.key, n);
+            if (n < MAX_JOB_ATTEMPTS) return void retry.push(job);
+            next[x.key] = { ...x, retryable: false, message: "OpenFIGI kept rate-limiting this lookup. Run again later." };
+            return;
+          }
+          next[x.key] = x;
+        });
+        resultStore.set(next);
+        queue.unshift(...retry);
+        push({
+          done: total - queue.length,
+          batches: st.batches + r.batches,
+          retries: st.retries + r.retries + (retry.length ? 1 : 0),
+          keyUsed: r.keyUsed,
+          source: st.source && st.source !== r.source ? "mixed" : r.source,
+          snapshotDate: r.snapshotDate ?? st.snapshotDate,
+        });
+        if (retry.length) {
+          // 429 from OpenFIGI: wait as long as it asked, then resend just those jobs.
+          const wait = Math.max(r.retryAfterMs ?? 0, 3_000);
+          push({ waitUntil: Date.now() + wait });
+          await sleep(wait);
+          push({ waitUntil: null });
+        }
       }
+      push({ running: false, waitUntil: null });
+      if (cancelled.current) toast("Run stopped", { description: `${st.done} of ${total} lookups done; run again to finish.` });
+      else toast.success(`OpenFIGI ${st.source === "live" ? "live" : st.source} · ${total} lookup${total === 1 ? "" : "s"} done`, { description: `${st.batches} request${st.batches === 1 ? "" : "s"} · ${st.retries} retr${st.retries === 1 ? "y" : "ies"} · ${(st.elapsedMs / 1000).toFixed(1)}s${st.keyUsed ? " · API key" : ""}` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Request failed";
-      setError(msg);
-      toast.error("OpenFIGI check failed", { id, description: msg });
-    } finally {
-      setLoading(false);
+      push({ running: false, waitUntil: null, error: msg });
+      toast.error("OpenFIGI run failed", { description: msg });
     }
+  }, [run.running]);
+
+  const cancelRun = useCallback(() => {
+    cancelled.current = true;
   }, []);
 
+  const loadRows = useCallback((incoming: SheetRow[], mode: "replace" | "append") => {
+    const base = mode === "replace" ? [] : sheetStore.get();
+    const room = MAX_ROWS - base.length;
+    const take = incoming.slice(0, Math.max(0, room));
+    if (take.length < incoming.length) toast.warning(`Only ${take.length} rows added: the sheet holds up to ${MAX_ROWS}.`);
+    sheetStore.set([...base, ...take]);
+    return take.length;
+  }, []);
+  const loadSample = useCallback(() => {
+    sheetStore.set(sampleRows());
+  }, []);
+  const addRow = useCallback((patch?: Partial<SheetRow>) => {
+    const r = blankRow(patch);
+    if (sheetStore.get().length >= MAX_ROWS) {
+      toast.error(`The sheet holds up to ${MAX_ROWS} rows`);
+      return "";
+    }
+    sheetStore.set([...sheetStore.get(), r]);
+    return r.id;
+  }, []);
+  const updateCell = useCallback((id: string, col: SheetCol, value: string) => {
+    sheetStore.set(sheetStore.get().map((r) => (r.id === id ? { ...r, [col]: value } : r)));
+  }, []);
+  const deleteRow = useCallback((id: string) => {
+    sheetStore.set(sheetStore.get().filter((r) => r.id !== id));
+  }, []);
+  const clearRows = useCallback(() => {
+    sheetStore.set([]);
+    resultStore.set({});
+    setRun(IDLE);
+  }, []);
   const addTicker = useCallback(
     async (raw: string) => {
-      const item = parseUserIdentifier(raw);
-      if (!item) return false;
-      if (basketRef.current.length >= 60) {
-        toast.error("Basket is capped at 60 instruments");
+      const row = shorthandRow(raw);
+      const c = checkRow(row);
+      if (!c.job) {
+        toast.error(c.errors[0] ?? "Could not read that identifier");
         return false;
       }
-      const next = [...basketRef.current, item];
-      setBasket(next);
-      toast(`Added ${item.label.toUpperCase()}`, { description: `${item.idType}${item.exchCode ? ` · ${item.exchCode}` : ""}${item.marketSecDes ? ` · ${item.marketSecDes}` : ""}` });
-      await runFigi(next);
+      loadRows([row], "append");
+      await runMapping();
       return true;
     },
-    [runFigi],
+    [loadRows, runMapping],
   );
 
+  const gap = useMemo(() => analyse(rows, results), [rows, results]);
   const value = useMemo<Store>(() => {
     const lines = valueLines(inputs);
     // One evaluation feeds every screen: funding, zone, gauge and memo all share this 3-year basis.
@@ -192,14 +316,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSourcesOpen,
       theme,
       toggleTheme,
-      basket,
+      rows,
+      loadRows,
+      loadSample,
+      addRow,
+      updateCell,
+      deleteRow,
+      clearRows,
       addTicker,
-      removeTicker: (id) => setBasket((b) => b.filter((x) => x.id !== id)),
-      figi,
-      figiLoading,
-      figiError,
-      runFigi,
-      gap: analyse(basket, figi),
+      results,
+      run,
+      runMapping,
+      cancelRun,
+      gap,
       preset,
       applyPreset: (p) => {
         setPreset(p);
@@ -221,7 +350,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       three: ev.three,
       verdict: ev.verdict,
     };
-  }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, basket, addTicker, figi, figiLoading, figiError, runFigi, preset, inputs, fee, sponsors, levers]);
+  }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, rows, loadRows, loadSample, addRow, updateCell, deleteRow, clearRows, addTicker, results, run, runMapping, cancelRun, gap, preset, inputs, fee, sponsors, levers]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

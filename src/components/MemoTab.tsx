@@ -1,11 +1,9 @@
 "use client";
 
 import { Link2, Printer } from "lucide-react";
-import { useEffect } from "react";
 import { toast } from "sonner";
 import { MARKET_RENEWAL, ZONE_META, fmtK, fmtM, zoneChange } from "@/lib/model";
 import { useStore } from "@/lib/store";
-import { gapConclusion } from "./GapTab";
 import { ScreenHeader } from "./screen";
 import { AssumptionsLedger, SourcesTable } from "./SourcesDrawer";
 import { Button, LogoMark } from "./ui";
@@ -30,7 +28,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function MemoTab() {
-  const { verdict: v, lines, fee, fund, sponsors, levers: l, three, gap, figi, figiLoading, runFigi, preset } = useStore();
+  const { verdict: v, lines, fee, fund, sponsors, levers: l, three, gap, run, preset, rows } = useStore();
   const z = ZONE_META[v.zone];
   const zoneColor = { green: "var(--buy)", blue: "var(--sponsor)", amber: "var(--amber)", red: "var(--red)" }[v.zone];
   const leversOn = [
@@ -42,11 +40,6 @@ export function MemoTab() {
   ].filter(Boolean) as string[];
   const today = new Date().toISOString().slice(0, 10);
 
-  // The memo always reports a gap check: run it once if the user skipped step 1.
-  useEffect(() => {
-    if (!figi && !figiLoading) runFigi();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   return (
     <div>
@@ -86,7 +79,7 @@ export function MemoTab() {
               <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Gauge · decision memo</span>
             </div>
             <h1 className="mt-1.5 text-[17px] font-semibold tracking-tight text-[var(--primary)]">Pay only for the gap. Fund the bet. Lock the price early.</h1>
-            <div className="num mt-0.5 text-[10px] text-muted">Prototype by Atrikumar Dadhaniya · illustrative inputs · {today}</div>
+            <div className="num mt-0.5 text-[10px] text-muted">Prototype by Atrikumar Dadhaniya · live OpenFIGI data · {today}</div>
           </div>
           <div className="shrink-0 rounded-md px-3 py-2 text-center text-white" style={{ background: zoneColor }}>
             <div className="text-[9px] font-semibold uppercase tracking-widest opacity-90">{v.zone}</div>
@@ -96,20 +89,22 @@ export function MemoTab() {
 
         <section className="keep mb-3 rounded-md bg-surface-2 px-3 py-2">
           <b>Verdict · </b>
-          {oneLineCall(v, figi ? gap.pctCross : null)}{zoneChange(v) ? ` (${zoneChange(v)}.)` : ""} Recommendation: start Stage 0 now; it costs nothing.
+          {oneLineCall(v, gap)}{zoneChange(v) ? ` (${zoneChange(v)}.)` : ""} Recommendation: start Stage 0 now; it costs nothing.
         </section>
 
         <div className="grid grid-cols-2 gap-x-6 gap-y-3">
           <Section title="1 · Gap check">
-            {figi ? (
+            {gap.hasResults ? (
               <>
-                <Row k="Linked across venues (free)" v={`${gap.pctVenue.toFixed(0)}%  ${gap.venueLinked}/${gap.mapped}`} />
-                <Row k="Linked across asset classes" v={`${gap.pctCross.toFixed(0)}%  ${gap.crossLinked}/${gap.needsLink}`} />
-                <Row k="Data" v={figi.source === "live" ? "OpenFIGI live" : `Snapshot ${figi.snapshotDate}`} />
-                <p className="mt-1 text-fg-2">{gapConclusion(gap)}</p>
+                <Row k="Rows mapped" v={`${gap.mapped} of ${gap.total}`} />
+                <Row k="Venue-linked for free" v={`${gap.pctVenue.toFixed(0)}%  ${gap.venueLinked}/${gap.mapped}`} />
+                <Row k="Declared links native" v={gap.declared ? `${gap.native} of ${gap.declared}` : "none declared"} />
+                <Row k="Coverage gap" v={`${gap.notFound} not found`} />
+                <Row k="Data" v={run.source === "snapshot" ? `Snapshot ${run.snapshotDate ?? ""}` : "OpenFIGI live"} />
+                <p className="mt-1 text-fg-2">{gap.conclusion}</p>
               </>
             ) : (
-              <p className="text-muted">{figiLoading ? "Running the OpenFIGI check…" : "Not run."}</p>
+              <p className="text-muted">{run.running ? "Running the OpenFIGI check…" : rows.length === 0 ? "No instruments yet: upload a sheet on the Gap check screen." : "Not run yet: run the sheet on the Gap check screen."}</p>
             )}
           </Section>
 
@@ -169,7 +164,7 @@ export function MemoTab() {
         </div>
 
         <footer className="mt-3 border-t border-line pt-1.5 text-[9.5px] text-muted">
-          Gauge · illustrative prototype. Not investment, legal or compliance advice. Data: OpenFIGI API + public sources. [S] sourced · [D] derived · [A] assumption.
+          Gauge · prototype. Not investment, legal or compliance advice. Data: OpenFIGI API + public sources. [S] sourced · [D] derived · [A] assumption.
         </footer>
       </article>
     </div>

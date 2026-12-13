@@ -29,17 +29,17 @@ export interface ValueInputs {
 }
 
 export const VALUE_INPUTS: InputDef[] = [
-  { key: "engYears", label: "Engineer-years of build avoided", unit: "yrs", tag: "A", note: "Illustrative assumption: effort to source, normalise and map the missing venues in-house.", min: 0, max: 10, step: 0.5 },
+  { key: "engYears", label: "Engineer-years of build avoided", unit: "yrs", tag: "A", note: "Your assumption: effort to source, normalise and map the missing venues in-house.", min: 0, max: 10, step: 0.5 },
   { key: "engCost", label: "Loaded engineer cost", unit: "$/yr", tag: "D", note: "$57.4K median India software-engineer comp at the firm (Levels.fyi, 2024) × 1.3 overhead ≈ $75K.", min: 40_000, max: 150_000, step: 1_000 },
-  { key: "daysSaved", label: "Research days saved per study", unit: "days", tag: "A", note: "Illustrative assumption: days saved per study by not cleaning and linking data by hand.", min: 0, max: 60, step: 1 },
-  { key: "studies", label: "Studies per year", unit: "#", tag: "A", note: "Illustrative assumption.", min: 0, max: 20, step: 1 },
-  { key: "researchers", label: "Researchers per study", unit: "#", tag: "A", note: "Illustrative assumption.", min: 1, max: 6, step: 1 },
+  { key: "daysSaved", label: "Research days saved per study", unit: "days", tag: "A", note: "Your assumption: days saved per study by not cleaning and linking data by hand.", min: 0, max: 60, step: 1 },
+  { key: "studies", label: "Studies per year", unit: "#", tag: "A", note: "Your assumption; set your own.", min: 0, max: 20, step: 1 },
+  { key: "researchers", label: "Researchers per study", unit: "#", tag: "A", note: "Your assumption; set your own.", min: 1, max: 6, step: 1 },
   { key: "researcherDay", label: "Researcher day rate", unit: "$/day", tag: "D", note: "$200K median H-1B quantitative-analyst salary at the firm (Ellis, from US DOL filings, 2025) × 1.3 / 250 days ≈ $1,040. Base salary only, so conservative.", min: 500, max: 3_000, step: 10 },
-  { key: "incidents", label: "Data incidents avoided per year", unit: "#", tag: "A", note: "Illustrative assumption.", min: 0, max: 40, step: 1 },
-  { key: "incidentDays", label: "Person-days per incident", unit: "days", tag: "A", note: "Illustrative assumption.", min: 0, max: 15, step: 0.5 },
+  { key: "incidents", label: "Data incidents avoided per year", unit: "#", tag: "A", note: "Your assumption; set your own.", min: 0, max: 40, step: 1 },
+  { key: "incidentDays", label: "Person-days per incident", unit: "days", tag: "A", note: "Your assumption; set your own.", min: 0, max: 15, step: 0.5 },
   { key: "blendedDay", label: "Blended day rate", unit: "$/day", tag: "D", note: "Blend of the engineer ($75K / 250 ≈ $300/day) and researcher ($1,040/day) rates ≈ $670/day.", min: 200, max: 2_000, step: 10 },
-  { key: "exchangeFees", label: "New exchange fees", unit: "$/yr", tag: "A", note: "Illustrative assumption: venue licence fees triggered by using data we don't hold today.", min: 0, max: 400_000, step: 5_000 },
-  { key: "integrationYears", label: "Integration and support", unit: "eng-yrs", tag: "A", note: "Illustrative assumption: engineer-years per year to integrate and support the feed, at the loaded engineer cost.", min: 0, max: 3, step: 0.1 },
+  { key: "exchangeFees", label: "New exchange fees", unit: "$/yr", tag: "A", note: "Your assumption: venue licence fees triggered by using data we don't hold today.", min: 0, max: 400_000, step: 5_000 },
+  { key: "integrationYears", label: "Integration and support", unit: "eng-yrs", tag: "A", note: "Your assumption: engineer-years per year to integrate and support the feed, at the loaded engineer cost.", min: 0, max: 3, step: 0.1 },
 ];
 
 export type PresetName = "cautious" | "base" | "optimistic";

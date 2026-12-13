@@ -1,75 +1,287 @@
-import { jobKey, type BasketItem, type FigiResponse, type FigiResult } from "./figi-types";
+import { checkRow, inferClass, type RowCheck } from "./basket.ts";
+import { SHEET_COLUMNS, jobKey, type AssetClass, type FigiResult, type SheetRow } from "./figi-types.ts";
 
-export type UnderlyingLink = "yes" | "name-only" | "no-field" | "n/a";
+// Everything on the results screen is computed here from the sheet + what OpenFIGI returned.
+// Nothing is hardcoded: change a row, re-run, and every number moves.
 
-export interface GapRow {
-  item: BasketItem;
+export type RowStatus = "invalid" | "pending" | "mapped" | "multiple" | "not-found" | "error";
+export type LinkResult = "native" | "needs-mapping" | "unmapped" | "pending" | "none";
+export type Outcome = "linked-free" | "needs-mapping" | "unmapped" | "mapped-only";
+
+export interface ResultRow {
+  row: SheetRow;
+  n: number; // 1-based row number in the sheet
+  check: RowCheck;
+  status: RowStatus;
   result?: FigiResult;
-  acrossVenues: boolean | null; // null = not mapped
-  toUnderlying: UnderlyingLink;
-  hint?: string;
+  cls: AssetClass;
+  clsInferred: boolean;
+  /** Share-class (or composite) FIGI this row resolves to. */
+  groupFigi?: string;
+  /** Venues linked by that FIGI: OpenFIGI's own listings plus other rows in the sheet. */
+  venues: string[];
+  /** Other rows in the sheet with the same share class on a different exchange. */
+  sheetPeers: number[];
+  venueLinked: boolean | null;
+  declared: boolean;
+  underlyingResult?: FigiResult;
+  link: LinkResult;
+  linkVia?: "shareClassFIGI" | "compositeFIGI";
+  outcome?: Outcome;
 }
 
-export interface GapSummary {
-  rows: GapRow[];
+export interface Analysis {
+  rows: ResultRow[];
+  total: number;
+  invalid: number;
+  runnable: number;
+  pending: number;
+  hasResults: boolean;
   mapped: number;
+  multiple: number;
+  notFound: number; // coverage gap: not found or failed
+  coverage: number; // % of runnable rows mapped
   venueLinked: number;
-  needsLink: number; // instruments whose economics depend on another asset class
-  crossLinked: number;
-  nameOnly: number;
   pctVenue: number;
-  pctCross: number;
+  sheetGroups: number; // share classes that appear on 2+ exchanges within the sheet
+  declared: number; // rows with a declared underlying (run)
+  native: number; // ...resolved natively by OpenFIGI fields
+  needsMapping: number; // both sides mapped, no shared FIGI
+  linkUnmapped: number; // one side not found
+  pctNative: number;
+  byClass: { cls: AssetClass; counts: Record<Outcome, number> }[];
+  conclusion: string;
 }
 
-const DERIVED = new Set(["ADR", "Index future", "Listed option", "Convertible"]);
+const pct = (a: number, b: number) => (b ? (100 * a) / b : 0);
+const uniq = <T,>(xs: T[]) => [...new Set(xs)];
+const intersects = (a: string[] = [], b: string[] = []) => a.some((x) => b.includes(x));
 
-/**
- * Derive linkage purely from what OpenFIGI returned:
- *  - across venues: the primary listing's share-class (or composite) FIGI spans more than one venue.
- *  - to underlying: some FIGI on this instrument equals a FIGI on a related instrument in another asset class.
- */
-export function analyse(basket: BasketItem[], resp: FigiResponse | null): GapSummary {
-  const byKey = new Map(resp?.results.map((r) => [r.key, r]) ?? []);
-  const figisOf = (r?: FigiResult) =>
-    new Set([...(r?.shareClassFIGIs ?? []), ...(r?.compositeFIGIs ?? []), r?.primary?.figi].filter(Boolean) as string[]);
+function statusOf(check: RowCheck, r?: FigiResult): RowStatus {
+  if (!check.job) return "invalid";
+  if (!r || r.retryable) return "pending";
+  if (r.status === "ok") return r.match === "multiple" ? "multiple" : "mapped";
+  return r.status === "warning" ? "not-found" : "error";
+}
 
-  const rows: GapRow[] = basket.map((item) => {
-    const result = byKey.get(jobKey(item));
-    const ok = result?.status === "ok";
-    const acrossVenues = ok ? result!.linkedVenues.length > 1 : null;
-
-    let toUnderlying: UnderlyingLink = "n/a";
-    let hint: string | undefined;
-    const isDerived = DERIVED.has(item.assetClass);
-    if (ok && isDerived) {
-      const mine = figisOf(result);
-      const related = basket.filter((b) => b.id !== item.id && item.underlying && b.label === item.underlying);
-      const relatedFigis = related.map((b) => figisOf(byKey.get(jobKey(b))));
-      if (relatedFigis.some((s) => [...s].some((f) => mine.has(f)))) {
-        toUnderlying = "yes";
-      } else if (related.length > 0) {
-        toUnderlying = "name-only";
-        hint = `Related to ${related.map((r) => r.label).join(", ")} only by name: no shared FIGI.`;
-      } else {
-        toUnderlying = "no-field";
-        hint = `${item.underlying ?? "Underlying"} not reachable: FIGI has no underlying field.`;
-      }
-    }
-    return { item, result, acrossVenues, toUnderlying, hint };
+export function analyse(sheet: SheetRow[], results: Record<string, FigiResult>): Analysis {
+  const rows: ResultRow[] = sheet.map((row, i) => {
+    const check = checkRow(row);
+    const result = check.job ? results[jobKey(check.job)] : undefined;
+    const status = statusOf(check, result);
+    const ok = status === "mapped" || status === "multiple";
+    const guess = ok ? inferClass(result) : undefined;
+    const p = ok ? result!.primary : undefined;
+    return {
+      row,
+      n: i + 1,
+      check,
+      status,
+      result: ok || status === "not-found" || status === "error" ? result : undefined,
+      cls: check.assetClass ?? guess ?? "Other",
+      clsInferred: !check.assetClass && Boolean(guess),
+      groupFigi: p?.shareClassFIGI ?? p?.compositeFIGI ?? undefined,
+      venues: [],
+      sheetPeers: [],
+      venueLinked: null,
+      declared: Boolean(check.underlying),
+      link: "none",
+    };
   });
 
-  const mappedRows = rows.filter((r) => r.result?.status === "ok");
-  const venueLinked = mappedRows.filter((r) => r.acrossVenues).length;
-  const derived = mappedRows.filter((r) => r.toUnderlying !== "n/a");
-  const crossLinked = derived.filter((r) => r.toUnderlying === "yes").length;
-  return {
+  // 1. Venue links: rows sharing a share-class FIGI across exchanges are linked for free.
+  const groups = new Map<string, ResultRow[]>();
+  for (const r of rows) if (r.groupFigi) groups.set(r.groupFigi, [...(groups.get(r.groupFigi) ?? []), r]);
+  let sheetGroups = 0;
+  for (const members of groups.values()) {
+    const exch = uniq(members.map((m) => m.result?.primary?.exchCode).filter(Boolean) as string[]);
+    if (exch.length > 1) sheetGroups++;
+    for (const m of members) {
+      const mine = m.result?.primary?.exchCode;
+      m.sheetPeers = members.filter((o) => o !== m && o.result?.primary?.exchCode && o.result.primary.exchCode !== mine).map((o) => o.n);
+      m.venues = uniq([...(m.result?.linkedVenues ?? []), ...exch]);
+      m.venueLinked = m.venues.length > 1;
+    }
+  }
+  for (const r of rows) if ((r.status === "mapped" || r.status === "multiple") && r.venueLinked === null) r.venueLinked = false;
+
+  // 2. Cross-asset: does any OpenFIGI field connect a row to its declared underlying?
+  for (const r of rows) {
+    if (!r.check.underlying || r.status === "invalid") continue;
+    const u = results[jobKey(r.check.underlying)];
+    r.underlyingResult = u;
+    if (r.status === "pending" || !u || u.retryable) {
+      r.link = "pending";
+      continue;
+    }
+    const ok = r.status === "mapped" || r.status === "multiple";
+    if (!ok || u.status !== "ok") {
+      r.link = "unmapped";
+      continue;
+    }
+    if (intersects(r.result!.shareClassFIGIs, u.shareClassFIGIs)) {
+      r.link = "native";
+      r.linkVia = "shareClassFIGI";
+    } else if (intersects(r.result!.compositeFIGIs, u.compositeFIGIs)) {
+      r.link = "native";
+      r.linkVia = "compositeFIGI";
+    } else r.link = "needs-mapping";
+  }
+
+  // 3. One outcome per row, for the chart.
+  for (const r of rows) {
+    if (r.status === "invalid" || r.status === "pending") continue;
+    if (r.status === "not-found" || r.status === "error") r.outcome = "unmapped";
+    else if (r.link === "needs-mapping" || r.link === "unmapped") r.outcome = "needs-mapping";
+    else if (r.link === "native" || r.venueLinked) r.outcome = "linked-free";
+    else r.outcome = "mapped-only";
+  }
+
+  const runnable = rows.filter((r) => r.status !== "invalid");
+  const done = runnable.filter((r) => r.status !== "pending");
+  const mappedRows = done.filter((r) => r.status === "mapped" || r.status === "multiple");
+  const venueLinked = mappedRows.filter((r) => r.venueLinked).length;
+  const declaredRows = rows.filter((r) => r.declared && r.link !== "pending" && r.link !== "none");
+  const native = declaredRows.filter((r) => r.link === "native").length;
+  const needsMapping = declaredRows.filter((r) => r.link === "needs-mapping").length;
+  const linkUnmapped = declaredRows.filter((r) => r.link === "unmapped").length;
+  const notFound = done.length - mappedRows.length;
+
+  const classes = uniq(done.map((r) => r.cls));
+  const byClass = classes
+    .map((cls) => {
+      const counts: Record<Outcome, number> = { "linked-free": 0, "needs-mapping": 0, unmapped: 0, "mapped-only": 0 };
+      for (const r of done) if (r.cls === cls && r.outcome) counts[r.outcome]++;
+      return { cls, counts };
+    })
+    .sort((a, b) => Object.values(b.counts).reduce((x, y) => x + y, 0) - Object.values(a.counts).reduce((x, y) => x + y, 0));
+
+  const a: Analysis = {
     rows,
+    total: rows.length,
+    invalid: rows.length - runnable.length,
+    runnable: runnable.length,
+    pending: runnable.length - done.length,
+    hasResults: done.length > 0,
     mapped: mappedRows.length,
+    multiple: mappedRows.filter((r) => r.status === "multiple").length,
+    notFound,
+    coverage: pct(mappedRows.length, done.length),
     venueLinked,
-    needsLink: derived.length,
-    crossLinked,
-    nameOnly: derived.filter((r) => r.toUnderlying === "name-only").length,
-    pctVenue: mappedRows.length ? (100 * venueLinked) / mappedRows.length : 0,
-    pctCross: derived.length ? (100 * crossLinked) / derived.length : 0,
+    pctVenue: pct(venueLinked, mappedRows.length),
+    sheetGroups,
+    declared: declaredRows.length,
+    native,
+    needsMapping,
+    linkUnmapped,
+    pctNative: pct(native, declaredRows.length),
+    byClass,
+    conclusion: "",
   };
+  a.conclusion = conclude(a);
+  return a;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** One paragraph, generated from the numbers. */
+export function conclude(a: Analysis): string {
+  if (!a.hasResults) return "";
+  const parts: string[] = [];
+  parts.push(`${a.pctVenue.toFixed(0)}% of mapped rows are venue-linked for free (${a.venueLinked} of ${a.mapped}).`);
+  if (a.declared > 0) {
+    const need = a.declared - a.native;
+    parts.push(
+      `${need} of ${a.declared} declared cross-asset links need mapping` +
+        (a.native ? `; ${a.native} already ${a.native === 1 ? "resolves" : "resolve"} natively through a shared FIGI` : ": none resolves natively through a shared FIGI") +
+        (a.linkUnmapped ? ` (${a.linkUnmapped} because one side is not in OpenFIGI)` : "") +
+        ".",
+    );
+  } else parts.push("No cross-asset links declared: add underlying identifiers to test them.");
+  parts.push(a.notFound ? `${plural(a.notFound, "row")} not found in OpenFIGI: a coverage gap of ${(100 - a.coverage).toFixed(0)}%.` : "Every row was found in OpenFIGI.");
+  if (a.multiple) parts.push(`${plural(a.multiple, "row")} matched more than one instrument: check them.`);
+  if (a.pending) parts.push(`${plural(a.pending, "row")} still to run.`);
+  return parts.join(" ");
+}
+
+/** The thin-or-confirmed sentence used by the verdict bar and the memo. */
+export function gapSentence(a: Analysis | null): string {
+  if (!a || !a.hasResults) return "";
+  if (a.declared > 0) {
+    const need = a.declared - a.native;
+    return need / a.declared >= 0.5
+      ? ` FIGI check: ${need} of ${a.declared} declared cross-asset links need mapping, so the gap is real.`
+      : ` FIGI check: ${a.native} of ${a.declared} declared links already resolve natively, so the gap is thin.`;
+  }
+  return ` FIGI check: ${a.pctVenue.toFixed(0)}% venue-linked for free; no cross-asset links declared.`;
+}
+
+export const STATUS_LABEL: Record<RowStatus, string> = {
+  invalid: "Invalid",
+  pending: "Not run",
+  mapped: "Mapped",
+  multiple: "Multiple matches",
+  "not-found": "Not found",
+  error: "Error",
+};
+
+export const LINK_LABEL: Record<LinkResult, string> = {
+  native: "Resolved natively",
+  "needs-mapping": "Needs mapping",
+  unmapped: "Side not found",
+  pending: "Not run",
+  none: "",
+};
+
+/** Results as CSV rows: the user's columns, then what OpenFIGI said and what we computed. */
+export function resultTable(a: Analysis): string[][] {
+  const head = [
+    "row",
+    ...SHEET_COLUMNS,
+    "status",
+    "message",
+    "asset_class_used",
+    "figi",
+    "composite_figi",
+    "share_class_figi",
+    "openfigi_name",
+    "security_type",
+    "security_type2",
+    "market_sector_returned",
+    "primary_exch",
+    "venues_linked",
+    "venue_linked_free",
+    "sheet_rows_same_share_class",
+    "underlying_figi",
+    "underlying_status",
+    "cross_asset_link",
+    "link_via",
+  ];
+  const body = a.rows.map((r) => {
+    const p = r.result?.primary;
+    const u = r.underlyingResult;
+    return [
+      String(r.n),
+      ...SHEET_COLUMNS.map((c) => r.row[c]),
+      STATUS_LABEL[r.status],
+      r.status === "invalid" ? r.check.errors.join(" ") : (r.result?.message ?? ""),
+      r.cls,
+      p?.figi ?? "",
+      p?.compositeFIGI ?? "",
+      p?.shareClassFIGI ?? "",
+      p?.name ?? "",
+      p?.securityType ?? "",
+      p?.securityType2 ?? "",
+      p?.marketSector ?? "",
+      p?.exchCode ?? "",
+      r.venues.length ? String(r.venues.length) : "",
+      r.venueLinked === null ? "" : r.venueLinked ? "yes" : "no",
+      r.sheetPeers.join(" "),
+      u?.primary?.figi ?? "",
+      r.declared ? (u ? (u.status === "ok" ? "mapped" : "not found") : "not run") : "",
+      LINK_LABEL[r.link],
+      r.linkVia ?? "",
+    ];
+  });
+  return [head, ...body];
 }

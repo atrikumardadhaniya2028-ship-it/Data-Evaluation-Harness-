@@ -1,24 +1,25 @@
 // Shared types for the OpenFIGI gap check (client + server).
 
-export type AssetClass = "Equity" | "ADR" | "Index future" | "Listed option" | "ETF" | "Convertible";
+export type AssetClass = "Equity" | "ADR / GDR" | "ETF" | "Future" | "Option" | "Convertible" | "Bond" | "Other";
 
-/** One instrument in the sample basket (illustrative). */
-export interface BasketItem {
-  id: string;
-  label: string;
-  assetClass: AssetClass;
-  /** Issuer / underlying family. Items in the same group are economically related. */
-  group: string;
-  /** What this instrument should link to in another asset class, if anything. */
-  underlying?: string;
-  idType: string;
-  idValue: string;
-  exchCode?: string;
-  marketSecDes?: string;
-  /** Preferred venue (Bloomberg exchCode) to show as the primary listing. */
-  primaryExch?: string;
-  userAdded?: boolean;
-}
+/** Upload template columns, in order. Every value is kept as text so cells stay editable. */
+export const SHEET_COLUMNS = [
+  "id_type",
+  "id_value",
+  "exch_code",
+  "market_sector",
+  "asset_class",
+  "name",
+  "underlying_id_type",
+  "underlying_id_value",
+  "underlying_exch_code",
+  "relationship",
+  "notes",
+] as const;
+export type SheetCol = (typeof SHEET_COLUMNS)[number];
+
+/** One row of the user's instrument sheet. Public identifiers only. */
+export type SheetRow = { id: string } & Record<SheetCol, string>;
 
 /** A single OpenFIGI listing, as returned by /v3/mapping. */
 export interface FigiListing {
@@ -40,6 +41,10 @@ export interface FigiResult {
   key: string;
   status: "ok" | "warning" | "error";
   message?: string;
+  /** "multiple" = the identifier matched more than one distinct instrument (several share classes). */
+  match?: "single" | "multiple";
+  /** OpenFIGI rate-limited this job; the client should wait and send it again. */
+  retryable?: boolean;
   source: ResultSource;
   /** Number of listings OpenFIGI returned for the identifier. */
   listings: number;
@@ -54,6 +59,8 @@ export interface FigiResult {
 
 export interface FigiResponse {
   source: "live" | "snapshot" | "mixed";
+  /** Some jobs hit OpenFIGI's rate limit; retry them after this many ms. */
+  retryAfterMs?: number;
   snapshotDate?: string;
   keyUsed: boolean;
   /** Which deployment answered (Vercel system variables). */
@@ -64,9 +71,14 @@ export interface FigiResponse {
   results: FigiResult[];
 }
 
-export type MappingJob = Pick<BasketItem, "idType" | "idValue" | "exchCode" | "marketSecDes"> & {
+export interface MappingJob {
+  idType: string;
+  idValue: string;
+  exchCode?: string;
+  marketSecDes?: string;
+  /** Venue to show as the primary listing (does not filter the lookup). */
   primaryExch?: string;
-};
+}
 
 export function jobKey(j: MappingJob): string {
   return [j.idType, j.idValue, j.exchCode ?? "", j.marketSecDes ?? ""].join("|");

@@ -68,9 +68,13 @@ export function summarise(job: MappingJob, raw: RawJobResult, source: "live" | "
   else if (primary.compositeFIGI) linked = listings.filter((l) => l.compositeFIGI === primary.compositeFIGI);
   else linked = [primary];
 
+  const scs = uniq(listings.map((l) => l.shareClassFIGI));
+  const names = uniq(listings.map((l) => `${l.name}|${l.securityType2}`));
+  const multiple = scs.length > 1 || (scs.length === 0 && uniq(listings.map((l) => l.compositeFIGI)).length > 1 && names.length > 1);
   return {
     key,
     status: "ok",
+    match: multiple ? "multiple" : "single",
     source,
     listings: listings.length,
     venues: uniq(listings.map((l) => l.exchCode)),
@@ -92,6 +96,7 @@ async function postBatch(
   apiKey: string | undefined,
   deadline: number,
   stats: { retries: number },
+  rate: { limited: boolean; retryAfterMs: number },
 ): Promise<RawJobResult[] | null> {
   const body = JSON.stringify(
     jobs.map(({ idType, idValue, exchCode, marketSecDes }) => ({ idType, idValue, exchCode, marketSecDes })),
@@ -116,15 +121,21 @@ async function postBatch(
     }
 
     const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt === MAX_ATTEMPTS) return null;
-
     // 429 → wait retry-after (seconds) if given; 5xx → exponential backoff.
     const retryAfter = Number(res.headers.get("retry-after"));
     const wait =
       res.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0
         ? retryAfter * 1000
         : 500 * 2 ** (attempt - 1);
-    if (wait > MAX_RETRY_WAIT_MS || Date.now() + wait > deadline) return null;
+    const giveUp = !retryable || attempt === MAX_ATTEMPTS || wait > MAX_RETRY_WAIT_MS || Date.now() + wait > deadline;
+    if (giveUp) {
+      // Tell the caller to come back later rather than failing the instruments.
+      if (res.status === 429) {
+        rate.limited = true;
+        rate.retryAfterMs = Math.max(rate.retryAfterMs, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 10_000);
+      }
+      return null;
+    }
     stats.retries++;
     await sleep(wait);
   }
@@ -143,13 +154,15 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
   const apiKey = process.env.OPENFIGI_API_KEY?.trim() || undefined;
   const size = apiKey ? JOBS_PER_REQUEST_KEY : JOBS_PER_REQUEST_NO_KEY;
   const stats = { retries: 0 };
+  const rate = { limited: false, retryAfterMs: 0 };
   const results: FigiResult[] = new Array(jobs.length);
   let batches = 0;
 
   for (let i = 0; i < jobs.length; i += size) {
     const chunk = jobs.slice(i, i + size);
-    const raw = mode === "snapshot" ? null : await postBatch(chunk, apiKey, deadline, stats);
-    if (mode !== "snapshot") batches++;
+    // Once OpenFIGI rate-limits us, stop calling it: the remaining jobs come back retryable.
+    const raw = mode === "snapshot" || rate.limited ? null : await postBatch(chunk, apiKey, deadline, stats, rate);
+    if (raw) batches++;
     chunk.forEach((job, j) => {
       if (raw && raw[j]) {
         results[i + j] = summarise(job, raw[j], "live");
@@ -158,7 +171,8 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
         results[i + j] = snap ?? {
           key: jobKey(job),
           status: "error",
-          message: mode === "snapshot" ? "Not in snapshot." : "OpenFIGI unavailable and not in snapshot.",
+          retryable: rate.limited,
+          message: mode === "snapshot" ? "Not in snapshot." : rate.limited ? "Rate limited by OpenFIGI: retrying." : "OpenFIGI unavailable and not in snapshot.",
           source: "none",
           listings: 0,
           venues: [],
@@ -170,17 +184,20 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
     });
   }
 
-  // A ticker pinned to one exchange returns one listing. Follow its share-class FIGI to find every venue it trades on.
+  // A ticker pinned to one exchange, a FIGI, CUSIP or SEDOL can return a single listing.
+  // Follow its share-class FIGI to find every venue the same share trades on.
   const expand = results
     .map((r, i) => ({ r, i }))
-    .filter(({ r, i }) => r.source === "live" && jobs[i].idType === "TICKER" && r.primary?.shareClassFIGI && r.venues.length === 1);
+    .filter(({ r, i }) => r.source === "live" && jobs[i].idType !== "OCC_SYMBOL" && r.primary?.shareClassFIGI && r.venues.length === 1);
   for (let i = 0; i < expand.length && Date.now() < deadline - 5_000; i += size) {
     const chunk = expand.slice(i, i + size);
+    if (rate.limited) break;
     const raw = await postBatch(
       chunk.map(({ r }) => ({ idType: "ID_BB_GLOBAL_SHARE_CLASS_LEVEL", idValue: r.primary!.shareClassFIGI! })),
       apiKey,
       deadline,
       stats,
+      rate,
     );
     batches++;
     chunk.forEach(({ r, i: idx }, j) => {
@@ -197,6 +214,7 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
     source: anySnapshot ? (sources.has("live") ? "mixed" : "snapshot") : "live",
     snapshotDate: anySnapshot ? SNAPSHOT.pulledAt ?? undefined : undefined,
     keyUsed: Boolean(apiKey),
+    retryAfterMs: rate.limited ? rate.retryAfterMs : undefined,
     env: {
       vercelEnv: process.env.VERCEL_ENV ?? null,
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,

@@ -11,10 +11,10 @@ export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
   const { inputs, fee, levers } = useStore();
   const rows = [
     ...VALUE_INPUTS.map((d) => ({ item: d.label, value: d.unit.startsWith("$") ? fmtUSD(inputs[d.key]) : `${inputs[d.key]} ${d.unit === "#" ? "" : d.unit}`, tag: d.tag, basis: d.note })),
-    { item: "Quoted annual fee", value: fmtUSD(fee), tag: "A" as const, basis: "Illustrative quote; replace with the vendor's number." },
-    { item: "Prepaid evaluation fee", value: fmtUSD(levers.evalFee), tag: "A" as const, basis: "Illustrative." },
+    { item: "Quoted annual fee", value: fmtUSD(fee), tag: "A" as const, basis: "Default quote; replace with the vendor's number." },
+    { item: "Prepaid evaluation fee", value: fmtUSD(levers.evalFee), tag: "A" as const, basis: "Your assumption; set your own." },
     { item: "AI charge if not in today's fee", value: `${fmtUSD(levers.aiCharge)}/yr, yrs 2–3`, tag: "A" as const, basis: "Chosen inside the sourced $30K–$1M range." },
-    { item: "Cost to re-buy history on exit", value: fmtUSD(levers.exitCost), tag: "A" as const, basis: "Illustrative; purge-on-exit flagged by the FCA (2024)." },
+    { item: "Cost to re-buy history on exit", value: fmtUSD(levers.exitCost), tag: "A" as const, basis: "Your assumption; purge-on-exit flagged by the FCA (2024)." },
     ...FIXED_ASSUMPTIONS,
   ];
   return (
@@ -92,7 +92,7 @@ export function SourcesDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
               <span className="flex items-center gap-1"><Tag kind="S" note="Taken from a cited public source." /> sourced</span>
               <span className="flex items-center gap-1"><Tag kind="D" note="Computed from sourced figures." /> derived</span>
-              <span className="flex items-center gap-1"><Tag kind="A" note="Illustrative; replaced with the firm's own numbers at Stage 0." /> assumption</span>
+              <span className="flex items-center gap-1"><Tag kind="A" note="Editable; replace with the firm's own numbers at Stage 0." /> assumption</span>
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg" aria-label="Close">

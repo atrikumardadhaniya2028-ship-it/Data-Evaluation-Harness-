@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
-import { DEFAULT_BASKET } from "@/lib/basket";
+import { checkRow, shorthandRow } from "@/lib/basket";
 import { mapJobs } from "@/lib/figi-server";
 import type { MappingJob } from "@/lib/figi-types";
 
 export const maxDuration = 60;
 
-const MAX_JOBS = 60;
+const MAX_JOBS = 100; // client batches larger sheets
 const FIELD_RE = /^[A-Za-z0-9 ./_\-]{1,40}$/;
 
 function parseMode(req: NextRequest) {
@@ -17,9 +17,24 @@ function clean(v: unknown): string | undefined {
   return typeof v === "string" && FIELD_RE.test(v) ? v : undefined;
 }
 
-/** GET /api/figi → maps the default sample basket. ?mode=live|snapshot for testing. */
+/** GET /api/figi?q=AAPL US,US0378331005,ESH7 Index → maps those identifiers. ?mode=live|snapshot for testing. */
 export async function GET(req: NextRequest) {
-  const out = await mapJobs(DEFAULT_BASKET, { mode: parseMode(req) });
+  const q = req.nextUrl.searchParams.get("q") ?? "";
+  const parts = q.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    return Response.json(
+      { error: "Pass identifiers in ?q= (comma-separated), e.g. /api/figi?q=AAPL US,US0378331005,ESH7 Index — or POST { jobs: [...] }." },
+      { status: 400 },
+    );
+  }
+  if (parts.length > MAX_JOBS) return Response.json({ error: `At most ${MAX_JOBS} identifiers per call.` }, { status: 413 });
+  const jobs: MappingJob[] = [];
+  for (const part of parts) {
+    const c = checkRow(shorthandRow(part));
+    if (!c.job) return Response.json({ error: `${part}: ${c.errors[0]}` }, { status: 400 });
+    jobs.push(c.job);
+  }
+  const out = await mapJobs(jobs, { mode: parseMode(req) });
   return Response.json(out, { headers: { "Cache-Control": "no-store" } });
 }
 

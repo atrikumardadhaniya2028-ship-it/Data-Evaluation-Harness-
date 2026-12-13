@@ -14,7 +14,7 @@ export function FeeControl({ compact = false }: { compact?: boolean }) {
     <div className={compact ? "" : "flex flex-col gap-2"}>
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-[12px] text-fg-2">
-          Quoted annual fee <Tag kind="A" note="Illustrative quote. Replace with the vendor's number. Tip: ⌘K → type 750k." />
+          Quoted annual fee <Tag kind="A" note="Default quote. Replace with the vendor's number. Tip: ⌘K → type 750k." />
         </span>
         <div className="flex items-center rounded-lg border border-line bg-surface-2">
           <button type="button" onClick={() => bump(-10_000)} className="flex h-8 w-7 items-center justify-center text-muted hover:text-fg" aria-label="Decrease fee by $10K">

@@ -2,13 +2,13 @@
 
 **Evaluate a data deal before you pay for it.** Prototype by Atrikumar Dadhaniya: an interactive tool for deciding whether to evaluate and buy a market-data set: **pay only for the gap, fund the bet, lock the price early.**
 
-All inputs are illustrative. It is not investment, legal or compliance advice.
+Instrument data is live from OpenFIGI; value, fee and funding inputs are editable assumptions. It is not investment, legal or compliance advice.
 
 ## What it does
 
 | Step | Question | What you see |
 |---|---|---|
-| 1 Gap check | Is there a gap worth paying for? | A sample basket mapped live through the free OpenFIGI API: what is already linked across venues vs across asset classes |
+| 1 Gap check | Is there a gap worth paying for? | Your own instruments, mapped live through the free OpenFIGI API: FIGIs, security type, venues, what is linked across venues vs across asset classes |
 | 2 Value | What would we pay, at most? | Tagged sliders, a value waterfall, the walk-away price and a ±25% tornado |
 | 3 Funding | Who owns each dollar? | Splits the 3-year average cost (after levers): firm tranche up to walk-away, the gap above it against sponsor pledges ($/yr), 1.5× late-joiner catch-up |
 | 4 Negotiate | Which levers close the gap? | Scope, eval-fee credit, renewal cap, AI rights, history on exit → 3-year effective cost and a live zone gauge |
@@ -33,21 +33,41 @@ When levers move the zone, a label shows it (for example `Reshape → Buy after 
 
 Demo: at the $0.60M quote with no levers the 3-year cost is $0.81M → Reshape. All five levers at default settings bring it to $0.49M → Buy, sponsored; with the scope cut at 40% it falls to $0.37M → Buy. At a $2M quote with no sponsors it stays Walk.
 
+## Step 1: your instrument sheet
+
+Nothing is pre-loaded. On the Gap check screen:
+
+- **Upload** a `.csv` (papaparse) or `.xlsx` (SheetJS, first sheet) by drag-and-drop or click. **Template CSV / XLSX** download the column layout (also at [`public/templates/gauge-instrument-template.csv`](public/templates/gauge-instrument-template.csv)). **Load starter basket** fills the same 26 public instruments.
+- Columns: `id_type, id_value, exch_code, market_sector, asset_class, name, underlying_id_type, underlying_id_value, underlying_exch_code, relationship, notes`. Only `id_value` is required; `id_type` is auto-detected when blank. Common aliases (`isin`, `ticker`, `exchange`, `class`, `underlying`…) are accepted, in any order. Up to 500 rows.
+- **Preview and edit**: every cell is editable; add or delete rows. Rows that fail validation show their error and are skipped by the run; rows with no `id_value` are skipped at upload and listed.
+- **Run**: every valid row and every declared underlying becomes one unique OpenFIGI lookup. The client sends batches to `/api/figi`, shows a progress bar, waits out 429s (the server returns `retryAfterMs`) and resends only those lookups. Edited rows re-run; unchanged ones are kept. Each row ends **Mapped**, **Multiple matches** (more than one share class) or **Not found**.
+
+Results, all computed from the sheet + OpenFIGI's response:
+
+1. **Venue links**: rows whose share-class FIGI spans more than one exchange (in OpenFIGI's listings or across rows of your sheet) are linked for free.
+2. **Cross-asset**: for rows with a declared underlying, the link resolves natively only if the two share a share-class or composite FIGI. Reported as "declared links resolved natively: X of Y".
+3. **Coverage gap**: rows OpenFIGI could not find.
+
+KPI tiles, a bar chart by asset class, a filterable results table and a results CSV export; the conclusion sentence, the verdict bar and the memo use the same numbers. OpenFIGI identifies instruments; it does not link derivatives, ADRs or ETFs to underlyings. Those links are what the vendor must prove.
+
+The sheet and results are saved in the browser (localStorage). Public identifiers only.
+
 Tests: `npm test` (Node 22.6+).
 
 Deep links: `/#gap`, `/#value`, `/#funding`, `/#negotiate`, `/#memo`.
 
 ## OpenFIGI route
 
-`POST /api/figi` with `{ "jobs": [{ "idType", "idValue", "exchCode?", "marketSecDes?" }] }`, or `GET /api/figi` for the default basket.
+`POST /api/figi` with `{ "jobs": [{ "idType", "idValue", "exchCode?", "marketSecDes?" }] }` (up to 100 per call), or `GET /api/figi?q=AAPL US,US0378331005,ESH7 Index` (comma-separated identifiers, same auto-detection as the UI).
 
 - Calls OpenFIGI v3 `/mapping`, in batches of 10 jobs without a key and 100 with one.
-- Retries on 429 (honouring `retry-after`) and 5xx (exponential backoff).
-- A ticker pinned to one exchange is expanded through its share-class FIGI to find every venue it trades on.
-- If OpenFIGI is unavailable, it falls back to `data/snapshot.json`; the UI then shows "snapshot pulled on <date>".
+- Retries on 429 (honouring `retry-after`) and 5xx (exponential backoff). If OpenFIGI is still rate-limiting, the remaining jobs come back `retryable` with `retryAfterMs`, and the client resends them.
+- Each result carries `match: "single" | "multiple"` (multiple = the identifier hit more than one share class).
+- A lookup that returns one listing (a ticker pinned to one exchange, a FIGI, CUSIP or SEDOL) is expanded through its share-class FIGI to find every venue the share trades on.
+- If OpenFIGI is unavailable, identifiers held in `data/snapshot.json` fall back to it; the UI then shows "snapshot pulled on <date>". Others are reported as unavailable.
 - `?mode=live` disables the fallback; `?mode=snapshot` serves only the snapshot.
 
-Rebuild the snapshot while the dev server runs: `node scripts/build-snapshot.mjs`.
+Refresh the snapshot while the dev server runs: `node scripts/build-snapshot.mjs`.
 
 ## Run locally
 

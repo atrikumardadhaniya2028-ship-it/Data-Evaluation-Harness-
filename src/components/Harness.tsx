@@ -27,10 +27,13 @@ export function Harness() {
 
 /** Live one-line result per step, shown under each nav item. */
 function useStepMeta(): Record<ScreenId, { sub: string; done: boolean }> {
-  const { figi, gap, lines, fund, levers, verdict: v } = useStore();
+  const { gap, rows, lines, fund, levers, verdict: v } = useStore();
   const leversOn = [levers.scopeOn, levers.creditOn, levers.capOn, levers.aiOn, levers.historyOn].filter(Boolean).length;
   return {
-    gap: { sub: figi ? `${gap.pctCross.toFixed(0)}% cross-asset linked` : "Not run · free", done: Boolean(figi) },
+    gap: {
+      sub: rows.length === 0 ? "Upload instruments" : !gap.hasResults ? `${rows.length} row${rows.length === 1 ? "" : "s"} · not run` : gap.declared > 0 ? `${gap.native}/${gap.declared} links native · ${gap.pctVenue.toFixed(0)}% venue` : `${gap.mapped} mapped · ${gap.pctVenue.toFixed(0)}% venue-linked`,
+      done: gap.hasResults,
+    },
     value: { sub: `${fmtM(lines.walkAway)} walk-away`, done: true },
     funding: { sub: fund.gap <= 0 ? "No gap to fund" : `${Math.round((100 * fund.covered) / fund.gap)}% of gap covered`, done: fund.sponsored },
     negotiate: { sub: `${leversOn}/5 levers · ${fmtM(v.effective)}`, done: leversOn > 0 },
@@ -138,7 +141,7 @@ function Shell() {
           <p className="px-2.5 pt-2 text-[10.5px] leading-snug text-faint">
             Prototype by Atrikumar Dadhaniya.
             <br />
-            Illustrative inputs. Not investment, legal or compliance advice.
+            Live OpenFIGI data; value inputs are editable assumptions. Not investment, legal or compliance advice.
           </p>
         </div>
       </aside>
@@ -190,7 +193,7 @@ function Shell() {
         </main>
 
         <footer className="no-print border-t border-line px-4 py-4 pb-20 text-center text-[11px] text-faint lg:px-8 lg:pb-4">
-          Gauge · prototype by Atrikumar Dadhaniya · Illustrative prototype. Not investment, legal or compliance advice. Data: OpenFIGI API + public sources.
+          Gauge · prototype by Atrikumar Dadhaniya · Not investment, legal or compliance advice. Data: OpenFIGI API + public sources.
         </footer>
       </div>
 
@@ -225,13 +228,13 @@ function SideButton({ onClick, icon, children }: { onClick: () => void; icon: Re
 }
 
 function ApiStatus() {
-  const { figi, figiLoading, figiError } = useStore();
+  const { run } = useStore();
   let pill: ReactNode;
-  if (figiLoading) pill = <Pill tone="sponsor" pulse>Mapping…</Pill>;
-  else if (figiError) pill = <Pill tone="red">Error</Pill>;
-  else if (!figi) pill = <Pill tone="muted">Idle</Pill>;
-  else if (figi.source === "live") pill = <Pill tone="buy">Live{figi.keyUsed ? " · key" : ""}</Pill>;
-  else pill = <Pill tone="amber">Snapshot {figi.snapshotDate}</Pill>;
+  if (run.running) pill = <Pill tone="sponsor" pulse>{run.waitUntil ? "Rate limited…" : `Mapping ${run.done}/${run.total}`}</Pill>;
+  else if (run.error) pill = <Pill tone="red">Error</Pill>;
+  else if (!run.source) pill = <Pill tone="muted">Idle</Pill>;
+  else if (run.source === "live") pill = <Pill tone="buy">Live{run.keyUsed ? " · key" : ""}</Pill>;
+  else pill = <Pill tone="amber">Snapshot {run.snapshotDate}</Pill>;
   return (
     <div className="flex h-8 items-center justify-between px-2.5 text-[13px] text-fg-2">
       <span>OpenFIGI</span>

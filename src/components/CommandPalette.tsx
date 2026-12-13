@@ -122,7 +122,7 @@ export function CommandPalette() {
           label: "Run OpenFIGI check",
           run: () => {
             s.go("gap");
-            void s.runFigi();
+            void s.runMapping();
           },
         },
         {

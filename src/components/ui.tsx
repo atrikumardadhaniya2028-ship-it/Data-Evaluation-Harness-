@@ -42,7 +42,7 @@ export function Num({ value, format, className = "" }: { value: number; format: 
 const TAG: Record<TagKind, { cls: string; name: string }> = {
   S: { cls: "text-buy bg-buy/12 ring-buy/25", name: "Sourced" },
   D: { cls: "text-teal bg-teal/12 ring-teal/25", name: "Derived from sourced data" },
-  A: { cls: "text-amber bg-amber/12 ring-amber/25", name: "Assumption (illustrative)" },
+  A: { cls: "text-amber bg-amber/12 ring-amber/25", name: "Assumption (editable)" },
 };
 
 export function Tag({ kind, note }: { kind: TagKind; note?: string }) {

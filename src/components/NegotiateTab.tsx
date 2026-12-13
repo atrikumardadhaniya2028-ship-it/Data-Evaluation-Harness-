@@ -95,7 +95,7 @@ export function NegotiateTab() {
             </Param>
           </LeverCard>
           <LeverCard k="creditOn" title="Eval fee credited to year 1" desc="The prepaid evaluation fee counts towards year 1 on conversion.">
-            <Param label={<span className="flex items-center gap-1">Prepaid evaluation fee <Tag kind="A" note="Illustrative." /></span>} value={fmtK(l.evalFee)}>
+            <Param label={<span className="flex items-center gap-1">Prepaid evaluation fee <Tag kind="A" note="Your assumption; set your own." /></span>} value={fmtK(l.evalFee)}>
               <Slider value={l.evalFee} min={0} max={500_000} step={10_000} onChange={(x) => setLevers({ evalFee: x })} label="Prepaid evaluation fee" />
             </Param>
           </LeverCard>
@@ -137,7 +137,7 @@ export function NegotiateTab() {
               </span>
             }
           >
-            <Param label={<span className="flex items-center gap-1">Cost to re-buy history at exit <Tag kind="A" note="Illustrative." /></span>} value={fmtK(l.exitCost)}>
+            <Param label={<span className="flex items-center gap-1">Cost to re-buy history at exit <Tag kind="A" note="Your assumption; set your own." /></span>} value={fmtK(l.exitCost)}>
               <Slider value={l.exitCost} min={0} max={500_000} step={10_000} onChange={(x) => setLevers({ exitCost: x })} label="Cost to re-buy history at exit" />
             </Param>
           </LeverCard>

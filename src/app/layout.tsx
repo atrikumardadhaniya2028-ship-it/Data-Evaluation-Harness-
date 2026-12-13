@@ -7,7 +7,7 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono-face", 
 
 export const metadata: Metadata = {
   title: "Gauge: evaluate a data deal before you pay for it",
-  description: "Gauge, a prototype by Atrikumar Dadhaniya: check the gap, value it, fund it and negotiate it before you pay for a market-data set. Illustrative inputs.",
+  description: "Gauge, a prototype by Atrikumar Dadhaniya: check the gap, value it, fund it and negotiate it before you pay for a market-data set. Live OpenFIGI data.",
   robots: { index: false, follow: false },
 };
 

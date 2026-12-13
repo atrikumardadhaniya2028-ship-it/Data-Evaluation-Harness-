@@ -2,11 +2,12 @@
 
 import { ArrowRight } from "lucide-react";
 import { ZONE_META, dialBands, fmtM, zoneChange, type Verdict as V } from "@/lib/model";
+import { gapSentence, type Analysis } from "@/lib/linkage";
 import { useStore } from "@/lib/store";
 import { MiniDial, Num, ZONE_TONE } from "./ui";
 
-export function oneLineCall(v: V, gapPct: number | null): string {
-  const gap = gapPct === null ? "" : gapPct < 50 ? " Gap confirmed by the FIGI check." : " Free FIGI already covers most links: the gap is thin.";
+export function oneLineCall(v: V, a: Analysis | null): string {
+  const gap = gapSentence(a);
   switch (v.zone) {
     case "green":
       return `Buy: ${fmtM(v.effective)}/yr over 3 years is inside the ${fmtM(v.walkAway)} walk-away.${gap}`;
@@ -39,10 +40,10 @@ function Fig({ k, v }: { k: string; v: number }) {
 
 /** Always-visible hero: the deal's state right now, from every screen. */
 export function VerdictStrip() {
-  const { verdict: v, fee, gap, figi, go, screen } = useStore();
+  const { verdict: v, fee, gap, go, screen } = useStore();
   const z = ZONE_META[v.zone];
   const tone = ZONE_TONE[v.zone];
-  const call = oneLineCall(v, figi ? gap.pctCross : null);
+  const call = oneLineCall(v, gap);
   const change = zoneChange(v);
   return (
     <div className="border-b border-line bg-surface/80 backdrop-blur-md">
@@ -57,10 +58,10 @@ export function VerdictStrip() {
           <Fig k="Walk-away" v={v.walkAway} />
           <Fig k="Quoted fee" v={fee} />
           <Fig k="3-yr effective" v={v.effective} />
-          {figi && (
-            <div className="flex flex-col leading-tight">
-              <span className="text-[10px] uppercase tracking-wider text-faint">Gap linked</span>
-              <Num value={gap.pctCross} format={(x) => `${x.toFixed(0)}%`} className="text-[13px] font-medium text-fg" />
+          {gap.hasResults && (
+            <div className="flex flex-col leading-tight" title="From your instrument sheet, mapped live by OpenFIGI">
+              <span className="text-[10px] uppercase tracking-wider text-faint">{gap.declared ? "Links native" : "Venue-linked"}</span>
+              <span className="num text-[13px] font-medium text-fg">{gap.declared ? `${gap.native} of ${gap.declared}` : `${gap.pctVenue.toFixed(0)}%`}</span>
             </div>
           )}
         </div>
