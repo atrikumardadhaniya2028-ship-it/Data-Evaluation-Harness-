@@ -31,7 +31,7 @@ One rule, in `classify()` in `src/lib/model.ts`, drives the verdict bar, the gau
 
 When levers move the zone, a label shows it (for example `Reshape → Buy after levers`).
 
-Demo: at the $0.60M quote with no levers the 3-year cost is $0.81M → Reshape. All five levers at default settings bring it to $0.49M → Buy, sponsored; with the scope cut at 40% it falls to $0.37M → Buy. At a $2M quote with no sponsors it stays Walk.
+Demo (defaults match the written case response): a $0.43M walk-away, a $425K quote and the two price-lock terms (fee credited to year 1, renewals capped) give a 3-year cost of $0.54M → Buy, sponsored; the max prepaid fee is $0.12M credited ($0.06M without the credit). With no terms it is $0.62M → Reshape; with all five, $0.35M → Buy. At a $2M quote with no sponsors it stays Walk.
 
 ## Step 1: your instrument sheet
 

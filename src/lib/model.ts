@@ -161,7 +161,7 @@ export const DEFAULT_LEVERS: Levers = {
   scopeOn: false,
   scopeCut: 20,
   creditOn: true, // [A] reviewer: fee credited to year 1 by default; drives the max prepaid fee
-  capOn: false,
+  capOn: true, // [A] price locked: renewal increases capped (case response, page 3)
   cap: 3,
   aiOn: false,
   aiCharge: 100_000,
@@ -169,6 +169,10 @@ export const DEFAULT_LEVERS: Levers = {
   exitCost: 100_000,
   evalFee: 150_000,
 };
+
+/** [A] Default quoted annual fee (editable). With the default terms (fee credited, renewals capped) it reproduces the
+ * case response: 3-yr cost ≈ $0.54M, surplus ≈ $0.18M, max prepay ≈ $0.12M credited / $0.06M not. */
+export const DEFAULT_FEE = 425_000;
 
 export const MAX_SCOPE_CUT = 40;
 

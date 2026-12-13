@@ -8,6 +8,7 @@ import { resultStore, sheetStore, type ResultMap } from "./basket-store";
 import { jobKey, type FigiResponse, type FigiResult, type MappingJob, type SheetCol, type SheetRow } from "./figi-types";
 import { analyse, vendorShare, type Analysis, type VendorShare } from "./linkage";
 import {
+  DEFAULT_FEE,
   DEFAULT_LEVERS,
   DEFAULT_SPONSORS,
   PRESETS,
@@ -24,7 +25,6 @@ import {
   type Verdict,
 } from "./model";
 
-export const DEFAULT_FEE = 600_000; // [A] default quoted annual fee (editable)
 
 export const SCREENS = [
   { id: "gap", n: 1, label: "Gap check", question: "Is there a gap worth paying for?" },

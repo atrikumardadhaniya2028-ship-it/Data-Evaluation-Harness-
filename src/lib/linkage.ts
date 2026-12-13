@@ -220,11 +220,20 @@ export interface VendorShare {
 export function vendorShare(a: Analysis): VendorShare | null {
   if (!a.hasResults) return null;
   const orphans = a.rows.filter((r) => (r.status === "not-found" || r.status === "error") && !r.declared).length;
-  const need = a.declared - a.native + orphans;
-  const of = a.declared + orphans;
-  if (of === 0) return { share: 0, need: 0, of: 0, basis: "No declared cross-asset links and every row found: free OpenFIGI covers the sheet." };
-  return { share: need / of, need, of, basis: `${need} of ${of} links need the vendor (${a.declared - a.native} declared links not native${orphans ? `, ${orphans} row${orphans === 1 ? "" : "s"} not found` : ""}).` };
+  // Only cross-asset links carry paid value. A "Listing of" row is the same shares on another venue:
+  // venue matching, which OpenFIGI already gives free (counted under venue-linked), so it is left out.
+  const cross = a.rows.filter((r) => r.declared && (r.link === "native" || r.link === "needs-mapping" || r.link === "unmapped") && r.check.relationship !== VENUE_LINK);
+  const listings = a.rows.filter((r) => r.declared && r.check.relationship === VENUE_LINK && r.link !== "pending" && r.link !== "none").length;
+  const open = cross.filter((r) => r.link !== "native").length;
+  const need = open + orphans;
+  const of = cross.length + orphans;
+  const lst = listings ? `; ${listings} listing link${listings === 1 ? "" : "s"} left out as venue matching` : "";
+  if (of === 0) return { share: 0, need: 0, of: 0, basis: `No declared cross-asset links and every row found: free OpenFIGI covers the sheet${lst}.` };
+  return { share: need / of, need, of, basis: `${need} of ${of} links need the vendor (${open} cross-asset link${open === 1 ? "" : "s"} not native${orphans ? `, ${orphans} row${orphans === 1 ? "" : "s"} not found` : ""}${lst}).` };
 }
+
+/** Relationship that is venue matching, not a cross-asset link. */
+export const VENUE_LINK = "Listing of";
 
 /** The thin-or-confirmed sentence used by the verdict bar and the memo. */
 export function gapSentence(a: Analysis | null): string {

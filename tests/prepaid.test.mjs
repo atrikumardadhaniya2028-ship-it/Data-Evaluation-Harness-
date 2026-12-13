@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { maxFeeCredited, maxFeeUncredited, prepaid, staffTime } from "../src/lib/prepaid.ts";
-import { CATCH_UP, DEFAULT_SPONSORS, PRESETS, valueLines } from "../src/lib/model.ts";
+import { CATCH_UP, DEFAULT_FEE, DEFAULT_LEVERS, DEFAULT_SPONSORS, PRESETS, valueLines, verdict } from "../src/lib/model.ts";
 import { TEST_THRESHOLDS } from "../src/lib/prepaid.ts";
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} ≈ ${b}`);
@@ -63,4 +63,20 @@ test("cautious numbers match the written case response", () => {
   assert.equal(CATCH_UP, 1.5);
   const T = TEST_THRESHOLDS;
   assert.deepEqual([T.day30.mismatchMax, T.day30.sample, T.day30.correctMin, T.day45.pastDates, T.day45.correctMin, T.day60.backtestSpeedup], [0.005, 500, 0.99, 20, 0.99, 0.5]);
+});
+
+test("default state reproduces the case response headline figures", () => {
+  const lines = valueLines(PRESETS.cautious, 1); // every cross-asset link needs the vendor
+  const { verdict: v, fund } = verdict(lines.walkAway, DEFAULT_FEE, DEFAULT_SPONSORS, DEFAULT_LEVERS);
+  const r = prepaid({ p: 0.5, walkAway: lines.walkAway, negotiatedCost: v.effective, inputs: PRESETS.cautious, credited: DEFAULT_LEVERS.creditOn, evalFee: DEFAULT_LEVERS.evalFee, sponsors: DEFAULT_SPONSORS });
+  const r2 = (x) => Math.round(x / 1e4) / 100;
+  console.log(`  RESULT default: walk-away ${M(lines.walkAway)}, 3-yr cost ${M(v.effective)} (${v.zone}), S ${M(r.surplus)}, prepay ${M(r.withCredit)} credited / ${M(r.withoutCredit)} not, firm tranche ${M(fund.firm)}`);
+  assert.equal(r2(lines.walkAway), 0.43);
+  assert.equal(r2(r.surplus), 0.18);
+  assert.equal(r2(r.withCredit), 0.12);
+  assert.equal(r2(r.withoutCredit), 0.06);
+  assert.equal(r2(fund.firm), 0.43); // firm pays up to walk-away; sponsors the rest
+  assert.equal(r2(r.staff.full), 0.06);
+  assert.equal(v.zone, "blue"); // Buy, sponsored on the default terms
+  assert.equal(v.baselineZone, "amber"); // reshape without them
 });

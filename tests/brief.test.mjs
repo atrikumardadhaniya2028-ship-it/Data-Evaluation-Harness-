@@ -86,7 +86,7 @@ test("blueprint and risks follow the data, not a template", () => {
   assert.match(amber.stages[0].steps[0], /map the 9 links/);
   // A term already won drops its risk; a term still open keeps it.
   const capped = state(10, 1, 600_000, { ...DEFAULT_LEVERS, capOn: true, historyOn: true });
-  assert.ok(amber.risks.some((r) => r.risk === "Renewal creep"));
+  assert.ok(state(10, 1, 600_000, { ...DEFAULT_LEVERS, capOn: false }).risks.some((r) => r.risk === "Renewal creep"));
   assert.ok(!capped.risks.some((r) => r.risk === "Renewal creep" || r.risk === "Lock-in on exit"));
   assert.ok(capped.risks.some((r) => r.risk === "AI charges added later"));
   // Different fee, different numbers everywhere.
