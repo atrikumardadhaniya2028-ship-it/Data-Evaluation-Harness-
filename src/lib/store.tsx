@@ -30,7 +30,7 @@ export const SCREENS = [
   { id: "value", n: 2, label: "Value", question: "What would we pay, at most?" },
   { id: "funding", n: 3, label: "Funding", question: "Who owns each dollar?" },
   { id: "negotiate", n: 4, label: "Negotiate", question: "Which levers close the gap?" },
-  { id: "memo", n: 5, label: "Memo", question: "One page for the steering group" },
+  { id: "memo", n: 5, label: "Memo", question: "Decision brief for the steering group" },
 ] as const;
 export type ScreenId = (typeof SCREENS)[number]["id"];
 
