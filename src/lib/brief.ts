@@ -244,14 +244,14 @@ export function buildBrief(s: BriefInput): Brief {
     },
     {
       when: "Day 45",
-      check: `Point-in-time check on ${T.day45.pastDates} past dates covering ${T.day45.events.join(", ")}.`,
-      pass: `≥ ${(T.day45.correctMin * 100).toFixed(0)}% correct; no look-ahead; delisted names included.`,
+      check: `Point-in-time check: the same ${T.day30.sample} links on ${T.day45.pastDates} past dates, weighted to ${T.day45.events.join(", ")}.`,
+      pass: `≥ ${(T.day45.correctMin * 100).toFixed(0)}% correct per date; no look-ahead; delisted names included.`,
       ifFail: "Stop: history the research can't trust is worth nothing to a backtest.",
     },
     {
       when: "Day 60",
-      check: fund.sponsorsIn ? `${plural(fund.sponsorsIn, "sponsoring desk")} run their use cases on the new links.` : "Research teams run their use cases on the new links.",
-      pass: "Each use case runs end to end on vendor data with no manual fixes.",
+      check: fund.sponsorsIn ? `${plural(fund.sponsorsIn, "sponsoring desk")} run their use cases on the venues we lack.` : "Research teams run their use cases on the venues we lack.",
+      pass: `Idea-to-backtest time cut by ${(T.day60.backtestSpeedup * 100).toFixed(0)}% (halved).`,
       ifFail: "Drop the failing use case from scope and re-price; its sponsor's pledge falls away.",
     },
     {
@@ -485,8 +485,8 @@ export function buildBrief(s: BriefInput): Brief {
       goal: "Test value on live research, on the links we lack.",
       steps: [
         `Day 30: ≤ ${(T.day30.mismatchMax * 100).toFixed(1)}% field mismatches and ≥ ${(T.day30.correctMin * 100).toFixed(0)}% of a ${T.day30.sample}-link sample correct.`,
-        `Day 45: point-in-time check on ${T.day45.pastDates} past dates (${T.day45.events.join(", ")}), ≥ ${(T.day45.correctMin * 100).toFixed(0)}%, no look-ahead, delisted names in.`,
-        sponsorsIn ? `Day 60: ${sponsors.filter((x) => x.included).map((x) => x.units).join("; ")} run their use cases on the new links.` : "Day 60: research teams run their use cases on the new links.",
+        `Day 45: the same ${T.day30.sample} links on ${T.day45.pastDates} past dates (${T.day45.events.join(", ")}), ≥ ${(T.day45.correctMin * 100).toFixed(0)}% correct per date, no look-ahead, delisted names in.`,
+        sponsorsIn ? `Day 60: ${sponsors.filter((x) => x.included).map((x) => x.units).join("; ")} run their use cases on venues we lack; idea-to-backtest time halved.` : "Day 60: research teams run their use cases on venues we lack; idea-to-backtest time halved.",
         "Day 90: re-run Gauge with measured coverage and the final quote.",
       ],
       exit: [zone === "green" || fund.gap <= 0 ? `3-year average ≤ ${fmtM(Math.max(0, walk))}/yr.` : `3-year average ≤ ${fmtM(Math.max(0, walk))}/yr (Buy) or ≤ ${fmtM(v.ceiling)}/yr with pledges (Buy, sponsored).`],

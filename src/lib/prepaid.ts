@@ -27,7 +27,8 @@ export const MAX_PASS_PROB = 0.95; // keeps p / (1 − p) finite
 /** Data-test thresholds for the paid evaluation [A]. */
 export const TEST_THRESHOLDS = {
   day30: { mismatchMax: 0.005, sample: 500, correctMin: 0.99 },
-  day45: { pastDates: 20, correctMin: 0.99, events: ["splits", "ticker changes", "futures rolls", "mergers"] },
+  day45: { pastDates: 20, correctMin: 0.99, events: ["splits", "ticker changes", "futures rolls", "mergers"] }, // same 500 links, per date
+  day60: { backtestSpeedup: 0.5 }, // idea-to-backtest time halved
 };
 
 export interface StaffTime {

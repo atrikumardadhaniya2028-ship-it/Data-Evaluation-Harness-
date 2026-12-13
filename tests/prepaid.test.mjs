@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { maxFeeCredited, maxFeeUncredited, prepaid, staffTime } from "../src/lib/prepaid.ts";
-import { DEFAULT_SPONSORS, PRESETS } from "../src/lib/model.ts";
+import { CATCH_UP, DEFAULT_SPONSORS, PRESETS, valueLines } from "../src/lib/model.ts";
+import { TEST_THRESHOLDS } from "../src/lib/prepaid.ts";
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} ≈ ${b}`);
 const M = (x) => `$${(x / 1e6).toFixed(3)}M`;
@@ -50,4 +51,16 @@ test("live wiring: surplus counts walk-away + sponsor pledges; firm up to max, s
   assert.equal(alone.unowned, 150_000);
   // The credit lever off lowers the max.
   assert.ok(prepaid({ ...base, credited: false }).max < r.max);
+});
+
+test("cautious numbers match the written case response", () => {
+  const v = valueLines(PRESETS.cautious); // full build, before the live Gap check scales it
+  const r2 = (x) => Math.round(x / 1e4) / 100; // $M to 2 dp
+  assert.deepEqual([r2(v.costAvoided), r2(v.researchTime), r2(v.fewerErrors), r2(-v.exchangeFees), r2(-v.integration), r2(v.walkAway)], [0.3, 0.25, 0.03, 0.1, 0.05, 0.43]);
+  assert.equal(r2(staffTime(PRESETS.cautious).full), 0.06);
+  assert.deepEqual([r2(maxFeeUncredited(0.5, 180_000, staffTime(PRESETS.cautious).full)), r2(maxFeeCredited(0.5, 180_000, staffTime(PRESETS.cautious).full))], [0.06, 0.12]);
+  assert.deepEqual(DEFAULT_SPONSORS.map((x) => x.units), ["Systematic Futures, Options", "Systematic Equities, Equity Arbitrage", "Convertibles"]);
+  assert.equal(CATCH_UP, 1.5);
+  const T = TEST_THRESHOLDS;
+  assert.deepEqual([T.day30.mismatchMax, T.day30.sample, T.day30.correctMin, T.day45.pastDates, T.day45.correctMin, T.day60.backtestSpeedup], [0.005, 500, 0.99, 20, 0.99, 0.5]);
 });
