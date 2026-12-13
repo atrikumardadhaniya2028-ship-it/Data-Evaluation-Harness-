@@ -24,7 +24,7 @@ export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
     { item: "Chance the paid test passes", value: `${Math.round(prepay.p * 100)}%`, tag: "A" as const, basis: "Your assumption; default 50%. Sets the max prepaid fee." },
     { item: "Staff time if the test runs", value: fmtUSD(prepay.staff.full), tag: "D" as const, basis: "0.25 eng-yr integration × loaded engineer cost + 2 researchers × 20 days × researcher day rate." },
     { item: "Staff time if killed at day 30", value: fmtUSD(prepay.staff.killed), tag: "D" as const, basis: "Integration already spent; research not started." },
-    { item: "Max prepaid fee", value: `${fmtUSD(prepay.max)}${prepay.credited ? " (credited)" : ""}`, tag: "D" as const, basis: "Credited: p × S ÷ (1 − p) − staff. Not credited: p × S − (1 − p) × staff. S = (walk-away − negotiated 3-yr cost) × 3." },
+    { item: "Max prepaid fee", value: `${fmtUSD(prepay.max)}${prepay.credited ? " (credited)" : ""}`, tag: "D" as const, basis: "Credited: p × S ÷ (1 − p) − staff. Not credited: p × S − (1 − p) × staff. S = (walk-away + sponsor pledges − negotiated 3-yr cost) × 3." },
     ...FIXED_ASSUMPTIONS,
   ];
   return (

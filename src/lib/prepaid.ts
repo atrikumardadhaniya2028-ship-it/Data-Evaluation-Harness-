@@ -1,6 +1,8 @@
 // The prepaid-fee decision: the most the firm should pay up front for a paid evaluation.
 //
-//   3-yr surplus S = (walk-away − negotiated 3-yr average cost) × 3     [D, live from Value + Negotiate]
+//   3-yr surplus S = (walk-away + sponsor pledges − negotiated 3-yr average cost) × 3
+//                    [D, live from Value, Funding and Negotiate]. Pledges count because sponsors pay
+//                    for the part above walk-away: the deal is worth walk-away + pledges to the firm.
 //   p              = chance the data passes the test                     [A]
 //   staff          = staff time if the test runs to the end              [D]
 //
@@ -58,6 +60,7 @@ export const maxFeeUncredited = (p: number, surplus: number, staff: number) => {
 export interface Prepaid {
   p: number;
   surplus: number; // 3-yr, can be negative
+  pledged: number; // sponsor pledges counted in the surplus, $/yr
   staff: StaffTime;
   credited: boolean; // the fee-credit lever on Negotiate
   withCredit: number; // raw formula, can be negative
@@ -82,19 +85,20 @@ export function prepaid(args: {
   sponsors: Sponsor[];
 }): Prepaid {
   const p = clampP(args.p);
-  const surplus = (args.walkAway - args.negotiatedCost) * 3;
+  const active = args.sponsors.filter((s) => s.included && s.pledge > 0);
+  const pledged = active.reduce((a, s) => a + s.pledge, 0);
+  const surplus = (Math.max(0, args.walkAway) + pledged - args.negotiatedCost) * 3;
   const staff = staffTime(args.inputs);
   const withCredit = maxFeeCredited(p, surplus, staff.full);
   const withoutCredit = maxFeeUncredited(p, surplus, staff.full);
   const max = Math.max(0, args.credited ? withCredit : withoutCredit);
   const firmPays = Math.min(args.evalFee, max);
   const aboveMax = Math.max(0, args.evalFee - firmPays);
-  const active = args.sponsors.filter((s) => s.included && s.pledge > 0);
-  const pledged = active.reduce((a, s) => a + s.pledge, 0);
   const sponsorRows = active.map((s) => ({ id: s.id, units: s.units, pay: pledged > 0 ? (aboveMax * s.pledge) / pledged : 0 }));
   return {
     p,
     surplus,
+    pledged,
     staff,
     credited: args.credited,
     withCredit,

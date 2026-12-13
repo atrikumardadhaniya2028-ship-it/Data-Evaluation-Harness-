@@ -234,7 +234,7 @@ export function buildBrief(s: BriefInput): Brief {
       ? `Don't prepay: the deal walks even with every term. A test would risk the ${fmtK(pp.evalFee)} fee + ≤ ${fmtM(pp.staff.full)} staff time for nothing.`
       : pp.max > 0
         ? `Prepay up to ~${fmtM(pp.max)} (${credTxt}) once Stage 0 confirms a cross-asset gap${pp.aboveMax > 0 ? sponsorPart : `; the vendor's ${fmtK(pp.evalFee)} ask is within it`}. Worst case: fee + ≤ ${fmtM(pp.staff.full)} staff time.`
-        : `Don't prepay from the central budget at current terms: the negotiated 3-year cost (${fmtM(v.effective)}/yr) is above walk-away (${fmtM(walk)}/yr), so there is no surplus to risk. Sponsors fund the full ${fmtK(pp.evalFee)} fee once Stage 0 confirms a cross-asset gap. Worst case: fee + ≤ ${fmtM(pp.staff.full)} staff time.`;
+        : `Don't prepay from the central budget at current terms: the negotiated 3-year cost (${fmtM(v.effective)}/yr) is above walk-away + sponsor pledges (${fmtM(v.ceiling)}/yr), so there is no surplus to risk. Sponsors fund the full ${fmtK(pp.evalFee)} fee once Stage 0 confirms a cross-asset gap. Worst case: fee + ≤ ${fmtM(pp.staff.full)} staff time.`;
   const testPlan: TestStep[] = [
     {
       when: "Day 30",

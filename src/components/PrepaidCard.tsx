@@ -31,8 +31,8 @@ export function PrepaidCard() {
     <Card className="mb-5">
       <CardHead
         title="Max prepaid fee"
-        hint="The most worth paying up front for a paid evaluation, given the chance the data passes. Live from this screen and the terms on Negotiate."
-        right={<Tag kind="D" note="Derived: surplus from walk-away and the negotiated 3-year cost; staff time from the loaded engineer cost and researcher day rate." />}
+        hint="The most worth paying up front for a paid evaluation, given the chance the data passes. Surplus counts walk-away plus sponsor pledges, live from Value, Funding and Negotiate."
+        right={<Tag kind="D" note="Derived: surplus from walk-away + sponsor pledges − the negotiated 3-year cost; staff time from the loaded engineer cost and researcher day rate." />}
       />
       <div className="grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
         <div className="space-y-3 text-[12px]">
@@ -73,15 +73,15 @@ export function PrepaidCard() {
 
         <div className="min-w-0">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Fig k="3-yr surplus" v={fmtM(x.surplus)} tone={x.surplus > 0 ? "text-buy" : "text-red"} sub={`(${fmtM(lines.walkAway)} − ${fmtM(v.effective)}) × 3`} />
+            <Fig k="3-yr surplus" v={fmtM(x.surplus)} tone={x.surplus > 0 ? "text-buy" : "text-red"} sub={`(${fmtM(Math.max(0, lines.walkAway))} + ${fmtM(x.pledged)} pledges − ${fmtM(v.effective)}) × 3`} />
             <Fig k="With credit" v={fmtM(Math.max(0, x.withCredit))} tone={levers.creditOn ? "text-primary-text" : "text-muted"} sub="p × S ÷ (1 − p) − staff" />
             <Fig k="Without credit" v={fmtM(Math.max(0, x.withoutCredit))} tone={!levers.creditOn ? "text-primary-text" : "text-muted"} sub="p × S − (1 − p) × staff" />
           </div>
           <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-fg">
             {none ? (
               <>
-                <b>Don&apos;t prepay at current terms.</b> The negotiated 3-year cost ({fmtM(v.effective)}/yr) is above the walk-away ({fmtM(lines.walkAway)}/yr), so the firm has no surplus to risk. Sponsors fund
-                the whole {fmtK(x.evalFee)} evaluation fee, or the terms on Negotiate must bring the cost below walk-away.
+                <b>Don&apos;t prepay at current terms.</b> The negotiated 3-year cost ({fmtM(v.effective)}/yr) is above walk-away + sponsor pledges ({fmtM(v.ceiling)}/yr), so there is no surplus to risk. Sponsors fund
+                the whole {fmtK(x.evalFee)} evaluation fee, or the terms on Negotiate must bring the cost below {fmtM(v.ceiling)}/yr.
               </>
             ) : (
               <>

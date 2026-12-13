@@ -316,7 +316,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const lines = valueLines(inputs, vendor?.share ?? 1);
     // One evaluation feeds every screen: funding, zone, gauge and memo all share this 3-year basis.
     const ev = verdict(lines.walkAway, fee, sponsors, levers);
-    // Max prepaid fee: surplus = (walk-away − 3-yr cost with the terms on Negotiate) × 3; the credit lever picks the formula.
+    // Max prepaid fee: surplus = (walk-away + pledges − 3-yr cost with the terms on Negotiate) × 3; the credit lever picks the formula.
     const prepay = prepaid({ p: passProb, walkAway: lines.walkAway, negotiatedCost: ev.verdict.effective, inputs, credited: levers.creditOn, evalFee: levers.evalFee, sponsors });
     return {
       screen,

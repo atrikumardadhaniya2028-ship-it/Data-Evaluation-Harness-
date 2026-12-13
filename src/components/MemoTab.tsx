@@ -342,7 +342,7 @@ export function MemoTab() {
           {b.prepayRec}
         </div>
         <div className="keep mt-2.5 grid grid-cols-5 gap-2">
-          <Stat k="3-yr surplus" v={fmtM(prepay.surplus)} sub={`(${fmtM(lines.walkAway)} − ${fmtM(v.effective)}) × 3`} color={prepay.surplus > 0 ? "var(--buy)" : "var(--red)"} />
+          <Stat k="3-yr surplus" v={fmtM(prepay.surplus)} sub={`(walk-away + ${fmtK(prepay.pledged)} pledges − ${fmtM(v.effective)}) × 3`} color={prepay.surplus > 0 ? "var(--buy)" : "var(--red)"} />
           <Stat k="Max fee, credited" v={fmtM(Math.max(0, prepay.withCredit))} sub="p·S ÷ (1−p) − staff" color={prepay.credited ? "var(--primary)" : undefined} />
           <Stat k="Max fee, not credited" v={fmtM(Math.max(0, prepay.withoutCredit))} sub="p·S − (1−p)·staff" color={!prepay.credited ? "var(--primary)" : undefined} />
           <Stat k="Fee split" v={`${fmtK(prepay.firmPays)} / ${fmtK(prepay.aboveMax)}`} sub={`firm / sponsors of ${fmtK(prepay.evalFee)}`} />
