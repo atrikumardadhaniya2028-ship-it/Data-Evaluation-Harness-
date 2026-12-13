@@ -56,8 +56,8 @@ export interface FigiResponse {
   source: "live" | "snapshot" | "mixed";
   snapshotDate?: string;
   keyUsed: boolean;
-  /** Deployment diagnostics: names only, never values. */
-  env?: { vercelEnv: string | null; commit: string | null; figiVarNames: string[] };
+  /** Which deployment answered (Vercel system variables). */
+  env?: { vercelEnv: string | null; commit: string | null };
   batches: number;
   retries: number;
   elapsedMs: number;

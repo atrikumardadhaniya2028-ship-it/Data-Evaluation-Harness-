@@ -200,7 +200,6 @@ export async function mapJobs(jobs: MappingJob[], opts: MapOptions = {}): Promis
     env: {
       vercelEnv: process.env.VERCEL_ENV ?? null,
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
-      figiVarNames: Object.keys(process.env).filter((k) => /figi/i.test(k)),
     },
     batches,
     retries: stats.retries,
