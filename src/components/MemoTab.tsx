@@ -28,7 +28,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function MemoTab() {
-  const { verdict: v, lines, fee, fund, sponsors, levers: l, three, gap, run, preset, rows } = useStore();
+  const { verdict: v, lines, fee, fund, sponsors, levers: l, three, gap, run, preset, rows, vendor } = useStore();
   const z = ZONE_META[v.zone];
   const zoneColor = { green: "var(--buy)", blue: "var(--sponsor)", amber: "var(--amber)", red: "var(--red)" }[v.zone];
   const leversOn = [
@@ -109,6 +109,7 @@ export function MemoTab() {
           </Section>
 
           <Section title={`2 · Value (${preset})`}>
+            <Row k="Counted share (live gap)" v={vendor ? `${(vendor.share * 100).toFixed(0)}%  ${vendor.need}/${vendor.of} links` : "100% (not run)"} />
             <Row k="Cost avoided" v={`+${fmtM(lines.costAvoided)}`} />
             <Row k="Research time" v={`+${fmtM(lines.researchTime)}`} />
             <Row k="Fewer data errors" v={`+${fmtM(lines.fewerErrors)}`} />

@@ -8,8 +8,14 @@ import { useStore } from "@/lib/store";
 import { Tag } from "./ui";
 
 export function AssumptionsLedger({ compact = false }: { compact?: boolean }) {
-  const { inputs, fee, levers } = useStore();
+  const { inputs, fee, levers, vendor } = useStore();
   const rows = [
+    {
+      item: "Share of links the vendor must supply",
+      value: vendor ? `${(vendor.share * 100).toFixed(0)}% (${vendor.need}/${vendor.of})` : "100% (not run)",
+      tag: "D" as const,
+      basis: vendor ? `Live OpenFIGI Gap check: ${vendor.basis} Scales cost avoided, research time and fewer errors.` : "Gap check not run: the full in-house build is counted.",
+    },
     ...VALUE_INPUTS.map((d) => ({ item: d.label, value: d.unit.startsWith("$") ? fmtUSD(inputs[d.key]) : `${inputs[d.key]} ${d.unit === "#" ? "" : d.unit}`, tag: d.tag, basis: d.note })),
     { item: "Quoted annual fee", value: fmtUSD(fee), tag: "A" as const, basis: "Default quote; replace with the vendor's number." },
     { item: "Prepaid evaluation fee", value: fmtUSD(levers.evalFee), tag: "A" as const, basis: "Your assumption; set your own." },

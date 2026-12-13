@@ -204,6 +204,28 @@ export function conclude(a: Analysis): string {
   return parts.join(" ");
 }
 
+export interface VendorShare {
+  /** Fraction of checked links the vendor must supply (0–1). */
+  share: number;
+  need: number;
+  of: number;
+  basis: string;
+}
+
+/**
+ * How much of the linking work free OpenFIGI leaves for the vendor, from the live results:
+ * declared cross-asset links that don't resolve natively, plus rows OpenFIGI can't find,
+ * over everything checked. null = nothing run yet.
+ */
+export function vendorShare(a: Analysis): VendorShare | null {
+  if (!a.hasResults) return null;
+  const orphans = a.rows.filter((r) => (r.status === "not-found" || r.status === "error") && !r.declared).length;
+  const need = a.declared - a.native + orphans;
+  const of = a.declared + orphans;
+  if (of === 0) return { share: 0, need: 0, of: 0, basis: "No declared cross-asset links and every row found: free OpenFIGI covers the sheet." };
+  return { share: need / of, need, of, basis: `${need} of ${of} links need the vendor (${a.declared - a.native} declared links not native${orphans ? `, ${orphans} rows not found` : ""}).` };
+}
+
 /** The thin-or-confirmed sentence used by the verdict bar and the memo. */
 export function gapSentence(a: Analysis | null): string {
   if (!a || !a.hasResults) return "";
@@ -211,7 +233,7 @@ export function gapSentence(a: Analysis | null): string {
     const need = a.declared - a.native;
     return need / a.declared >= 0.5
       ? ` FIGI check: ${need} of ${a.declared} declared cross-asset links need mapping, so the gap is real.`
-      : ` FIGI check: ${a.native} of ${a.declared} declared links already resolve natively, so the gap is thin.`;
+      : ` FIGI check: ${a.native} of ${a.declared} declared links already ${a.native === 1 ? "resolves" : "resolve"} natively, so the gap is thin.`;
   }
   return ` FIGI check: ${a.pctVenue.toFixed(0)}% venue-linked for free; no cross-asset links declared.`;
 }

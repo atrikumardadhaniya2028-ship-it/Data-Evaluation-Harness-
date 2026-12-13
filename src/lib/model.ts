@@ -61,10 +61,16 @@ export interface ValueLines {
   walkAway: number;
 }
 
-export function valueLines(v: ValueInputs): ValueLines {
-  const costAvoided = v.engYears * v.engCost;
-  const researchTime = v.daysSaved * v.studies * v.researchers * v.researcherDay;
-  const fewerErrors = v.incidents * v.incidentDays * v.blendedDay;
+/**
+ * share = fraction of the work the vendor actually saves us, from the live Gap check
+ * (links OpenFIGI can't give for free ÷ links checked). 1 = no check run: full build assumed.
+ * The inputs describe building everything in-house; only the unlinked part is value.
+ */
+export function valueLines(v: ValueInputs, share = 1): ValueLines {
+  const s = Math.min(1, Math.max(0, share));
+  const costAvoided = v.engYears * v.engCost * s;
+  const researchTime = v.daysSaved * v.studies * v.researchers * v.researcherDay * s;
+  const fewerErrors = v.incidents * v.incidentDays * v.blendedDay * s;
   const exchangeFees = -v.exchangeFees;
   const integration = -v.integrationYears * v.engCost;
   const hardValue = costAvoided + researchTime + fewerErrors;
@@ -72,11 +78,11 @@ export function valueLines(v: ValueInputs): ValueLines {
 }
 
 /** ±25% on each input, effect on walk-away, sorted by swing (largest first). */
-export function tornado(v: ValueInputs, pct = 0.25) {
-  const base = valueLines(v).walkAway;
+export function tornado(v: ValueInputs, pct = 0.25, share = 1) {
+  const base = valueLines(v, share).walkAway;
   return VALUE_INPUTS.map((d) => {
-    const lo = valueLines({ ...v, [d.key]: v[d.key] * (1 - pct) }).walkAway - base;
-    const hi = valueLines({ ...v, [d.key]: v[d.key] * (1 + pct) }).walkAway - base;
+    const lo = valueLines({ ...v, [d.key]: v[d.key] * (1 - pct) }, share).walkAway - base;
+    const hi = valueLines({ ...v, [d.key]: v[d.key] * (1 + pct) }, share).walkAway - base;
     return { label: d.label, low: Math.min(lo, hi), high: Math.max(lo, hi), swing: Math.abs(hi - lo) };
   }).sort((a, b) => b.swing - a.swing);
 }

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { MAX_ROWS, blankRow, checkRow, sampleRows, shorthandRow } from "./basket";
 import { resultStore, sheetStore, type ResultMap } from "./basket-store";
 import { jobKey, type FigiResponse, type FigiResult, type MappingJob, type SheetCol, type SheetRow } from "./figi-types";
-import { analyse, type Analysis } from "./linkage";
+import { analyse, vendorShare, type Analysis, type VendorShare } from "./linkage";
 import {
   DEFAULT_LEVERS,
   DEFAULT_SPONSORS,
@@ -61,6 +61,8 @@ interface Store {
   runMapping: (fresh?: boolean) => Promise<void>;
   cancelRun: () => void;
   gap: Analysis;
+  /** Live share of the linking work left for the vendor; scales the Value lines. null = not run. */
+  vendor: VendorShare | null;
 
   preset: PresetName | "custom";
   applyPreset: (p: PresetName) => void;
@@ -303,8 +305,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const gap = useMemo(() => analyse(rows, results), [rows, results]);
+  const vendor = useMemo(() => vendorShare(gap), [gap]);
   const value = useMemo<Store>(() => {
-    const lines = valueLines(inputs);
+    const lines = valueLines(inputs, vendor?.share ?? 1);
     // One evaluation feeds every screen: funding, zone, gauge and memo all share this 3-year basis.
     const ev = verdict(lines.walkAway, fee, sponsors, levers);
     return {
@@ -329,6 +332,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       runMapping,
       cancelRun,
       gap,
+      vendor,
       preset,
       applyPreset: (p) => {
         setPreset(p);
@@ -350,7 +354,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       three: ev.three,
       verdict: ev.verdict,
     };
-  }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, rows, loadRows, loadSample, addRow, updateCell, deleteRow, clearRows, addTicker, results, run, runMapping, cancelRun, gap, preset, inputs, fee, sponsors, levers]);
+  }, [screen, go, paletteOpen, sourcesOpen, theme, toggleTheme, rows, loadRows, loadSample, addRow, updateCell, deleteRow, clearRows, addTicker, results, run, runMapping, cancelRun, gap, vendor, preset, inputs, fee, sponsors, levers]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

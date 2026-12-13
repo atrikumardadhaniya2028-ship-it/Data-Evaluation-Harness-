@@ -4,7 +4,8 @@ import { test } from "node:test";
 import Papa from "papaparse";
 import { blankRow, checkRow, detectIdType, inferClass, rowsFromTable, sampleRows, sheetToCsv } from "../src/lib/basket.ts";
 import { jobKey } from "../src/lib/figi-types.ts";
-import { analyse } from "../src/lib/linkage.ts";
+import { analyse, vendorShare } from "../src/lib/linkage.ts";
+import { PRESETS, valueLines, verdict, DEFAULT_SPONSORS, DEFAULT_LEVERS } from "../src/lib/model.ts";
 
 test("detects identifier types", () => {
   assert.equal(detectIdType("US0378331005"), "ID_ISIN");
@@ -101,6 +102,23 @@ test("analysis: venue links, declared links resolved natively, coverage gap, con
   assert.match(a.conclusion, /100% of mapped rows are venue-linked for free \(4 of 4\)/);
   assert.match(a.conclusion, /1 of 2 declared cross-asset links need mapping/);
   assert.match(a.conclusion, /1 row not found in OpenFIGI/);
+  // Vendor share: 1 declared link not native + 1 row not found (no declared link) over 2 declared + 1 orphan.
+  const v = vendorShare(a);
+  assert.deepEqual([v.need, v.of], [2, 3]);
+  assert.ok(Math.abs(v.share - 2 / 3) < 1e-9);
+});
+
+test("live gap scales the walk-away, and the zone follows", () => {
+  const full = valueLines(PRESETS.cautious);
+  const none = valueLines(PRESETS.cautious, 0);
+  const half = valueLines(PRESETS.cautious, 0.5);
+  assert.equal(valueLines(PRESETS.cautious, 1).walkAway, full.walkAway); // not run = full build
+  assert.ok(Math.abs(half.hardValue - full.hardValue / 2) < 1e-6);
+  assert.equal(none.hardValue, 0); // free OpenFIGI covers everything: only costs remain
+  assert.equal(none.walkAway, full.exchangeFees + full.integration);
+  // Same fee and levers: a sheet where every link resolves natively walks; the full gap does not.
+  assert.equal(verdict(none.walkAway, 600_000, DEFAULT_SPONSORS, DEFAULT_LEVERS).verdict.zone, "red");
+  assert.notEqual(verdict(full.walkAway, 600_000, DEFAULT_SPONSORS, DEFAULT_LEVERS).verdict.zone, "red");
 });
 
 test("futures tickers with a space are not split into ticker + exchange", () => {

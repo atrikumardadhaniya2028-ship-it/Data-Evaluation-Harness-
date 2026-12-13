@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Link2 } from "lucide-react";
 import { useState } from "react";
 import { Bar } from "react-chartjs-2";
 import { tooltipStyle, useChartTokens } from "./chart-setup";
@@ -33,12 +33,14 @@ function InputRow({ d }: { d: InputDef }) {
 }
 
 export function ValueTab() {
-  const { inputs, lines, preset, applyPreset } = useStore();
+  const { inputs, lines, preset, applyPreset, vendor, go } = useStore();
+  const share = vendor?.share ?? 1;
   const t = useChartTokens();
   const [open, setOpen] = useState<string>("build");
 
-  const cautious = valueLines(PRESETS.cautious).walkAway;
-  const presetPath = (["cautious", "base", "optimistic"] as PresetName[]).map((p) => valueLines(PRESETS[p]).walkAway);
+  const cautious = valueLines(PRESETS.cautious, share).walkAway;
+  const presetPath = (["cautious", "base", "optimistic"] as PresetName[]).map((p) => valueLines(PRESETS[p], share).walkAway);
+  const fullBuild = valueLines(inputs).walkAway;
 
   // Waterfall: floating bars
   const steps = [
@@ -57,7 +59,7 @@ export function ValueTab() {
   const wfData = [...floating, [0, lines.walkAway] as [number, number]];
   const wfColors = [...steps.map((s) => (s.v >= 0 ? t.buy : t.red)), t.primary];
 
-  const tor = tornado(inputs).slice(0, 7);
+  const tor = tornado(inputs, 0.25, share).slice(0, 7);
   const added = lines.exchangeFees + lines.integration;
 
   return (
@@ -67,7 +69,8 @@ export function ValueTab() {
         tone={lines.walkAway > 0 ? "buy" : "red"}
         answer={
           <>
-            At most <b className="num font-semibold text-fg">{fmtM(lines.walkAway)}</b> a year on {preset === "custom" ? "custom" : preset} numbers: hard value minus new exchange fees and integration. Upside from new
+            At most <b className="num font-semibold text-fg">{fmtM(lines.walkAway)}</b> a year on {preset === "custom" ? "custom" : preset} numbers
+            {vendor ? <>, counting only the {(share * 100).toFixed(0)}% of links your Gap check says free OpenFIGI can&apos;t supply</> : ""}: hard value minus new exchange fees and integration. Upside from new
             signals is described, never counted.
           </>
         }
@@ -83,6 +86,46 @@ export function ValueTab() {
           />
         }
       />
+
+      <Card className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <Link2 size={16} className="mt-0.5 shrink-0 text-primary-text" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
+              Linked to your Gap check <Tag kind="D" note="Derived from the live OpenFIGI results on step 1." />
+            </div>
+            <div className="text-[12px] text-fg-2">
+              {vendor ? (
+                <>
+                  {vendor.basis} Cost avoided, research time and fewer errors count only that share; the inputs below describe building all of it in-house.
+                </>
+              ) : (
+                <>
+                  Gap check not run yet, so the full in-house build is counted.{" "}
+                  <button type="button" onClick={() => go("gap")} className="font-medium text-primary-text hover:underline">
+                    Run it on step 1
+                  </button>{" "}
+                  to count only the links free OpenFIGI can&apos;t supply.
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-6">
+          <div className="flex flex-col leading-tight">
+            <span className="text-[10px] uppercase tracking-wider text-faint">Vendor share</span>
+            <span className="num text-[18px] font-semibold text-fg">{vendor ? `${(share * 100).toFixed(0)}%` : "100%"}</span>
+          </div>
+          <div className="flex flex-col leading-tight">
+            <span className="text-[10px] uppercase tracking-wider text-faint">Full build</span>
+            <span className="num text-[18px] font-semibold text-muted">{fmtM(fullBuild)}</span>
+          </div>
+          <div className="flex flex-col leading-tight">
+            <span className="text-[10px] uppercase tracking-wider text-faint">Walk-away</span>
+            <span className="num text-[18px] font-semibold text-fg">{fmtM(lines.walkAway)}</span>
+          </div>
+        </div>
+      </Card>
 
       <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Inputs */}

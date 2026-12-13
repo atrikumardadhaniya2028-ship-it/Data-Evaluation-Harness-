@@ -52,6 +52,8 @@ KPI tiles, a bar chart by asset class, a filterable results table and a results 
 
 The sheet and results are saved in the browser (localStorage). Public identifiers only.
 
+**Downstream steps follow the data.** The Value step counts only the share of links free OpenFIGI can't supply: (declared links not resolved natively + rows not found) ÷ (declared links + rows not found). Cost avoided, research time and fewer errors are multiplied by that share; exchange fees and integration are not. So the walk-away price, zone, funding split, negotiation ceiling and memo all move when the sheet or its results change. With no run yet, the full in-house build is counted. If everything resolves natively, the share is 0% and the deal walks.
+
 Tests: `npm test` (Node 22.6+).
 
 Deep links: `/#gap`, `/#value`, `/#funding`, `/#negotiate`, `/#memo`.
